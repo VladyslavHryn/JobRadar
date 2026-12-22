@@ -1,0 +1,419 @@
+const TOKEN = document.querySelector('meta[name="jr-token"]').content;
+const page = document.getElementById("page");
+const note = document.getElementById("note");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const href = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
+const out = (u, text) => `<a href="${href(u)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+const day = (d) => (d ? new Date(d).toLocaleDateString(LOCALE, { day: "numeric", month: "short" }) : "");
+const when = (d) => new Date(d).toLocaleString(LOCALE, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const OUTCOMES = { sent: "Отправлено", rejected: "Отказ", interview: "Собеседование", test: "Тестовое", offer: "Оффер" };
+const picked = new Set();
+const filter = { q: "", outcome: "" };
+let data = null, shown = "", timer;
+const cache = {}; // последнее, что видели на вкладке: показываем сразу, свежее подменяет следом
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-JR-Token": TOKEN }, body: JSON.stringify(body) };
+  let res;
+  try { res = await fetch(path, opt); } catch { throw new Error("Нет связи с программой. Запусти JobRadar с ярлыка и обнови страницу."); }
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok || d.error) throw new Error(d.error || "Ошибка " + res.status);
+  return d;
+}
+
+let noteTimer;
+function say(text, undo) {
+  note.textContent = T(text);
+  if (undo) {
+    const b = document.createElement("button");
+    b.textContent = T("Отменить"); b.dataset.job = undo; b.dataset.act = "unskip";
+    note.append(" ", b);
+  }
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => (note.textContent = ""), undo ? 15000 : 7000);
+}
+
+/* ---------- Сегодня ---------- */
+// этапы идут по кругу: сначала отклики по накопленному, потом по свежесобранному
+const STEPS = [["Сбор", /^(Собираю|Проверяю|Дочитываю)/], ["Отбор ИИ", /^ИИ /], ["Анкеты", /^(Ищу|Убираю)/], ["Отклики", /^(Откликаюсь|Читаю)/]];
+const MARKS = { "ai_fit pass": ["подходит", "good"], "ai_fit reject": ["нет", "dim"], "ai_fit stuck": ["сомневаюсь", "dim"], "submit pass": ["отправлено", "good"],
+  "submit stuck": ["не подтверждено", "bad"], "fill stuck": ["ждёт тебя", "bad"], "fill reject": ["не вышло", "bad"], "reply pass": ["ответ в почте", "good"] };
+function running(d) {
+  const t = d.task, r = d.run, at = STEPS.findIndex(([, re]) => re.test(t.progress || "")), m = (t.progress || "").match(/(\d+) из (\d+)/);
+  const sec = t.started ? Math.max(0, Math.floor(Date.now() / 1000 - t.started)) : null;
+  return `
+    <ol class="steps">${STEPS.map(([name], i) => `<li class="${i === at ? "now" : ""}">${name}</li>`).join("")}</ol>
+    ${m && +m[2] ? `<progress max="${+m[2]}" value="${+m[1]}"></progress>` : `<progress></progress>`}
+    ${sec === null ? "" : `<p class="dim">Идёт ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}${r ? `. Новых вакансий: ${r.new}, подходит: ${r.yes}, не подходит: ${r.no}, отправлено: ${r.sent}` : ""}</p>`}
+    ${r?.feed.length ? `<ul class="feed">${r.feed.map((e) => { const [word, cls] = MARKS[e.stage + " " + e.outcome] || [e.outcome, "dim"];
+      return `<li><span class="${cls}">${word}</span><div><b>${esc(e.title)}</b>, ${esc(e.company)}${cls === "good" || !e.status_reason ? "" : `<div class="dim">${esc(e.status_reason.replace(/^ИИ: /, ""))}</div>`}</div></li>`; }).join("")}</ul>` : ""}`;
+}
+/* ---------- Графики (без библиотек) ---------- */
+const num = (n) => Number(n || 0).toLocaleString(LOCALE);
+function radar(d, busy) {
+  const found = d.run?.feed || [];
+  // точки на радаре это последние решения по вакансиям
+  const dots = found.map((e, i) => { const a = (i * 137.5 * Math.PI) / 180, r = 18 + ((i * 13) % 26), cls = (MARKS[e.stage + " " + e.outcome] || ["", "dim"])[1];
+    return `<i class="dot ${cls}" style="left:${50 + r * Math.cos(a)}%;top:${50 + r * Math.sin(a)}%" title="${esc(e.company)}: ${esc(e.title)}"></i>`; }).join("");
+  return `<div class="radar ${busy ? "on" : ""}" aria-hidden="true"><b></b>${dots}</div>`;
+}
+function columns(days, label) {
+  const max = Math.max(1, ...days.map((x) => x.n));
+  return `<figure class="cols" role="img" aria-label="${esc(label)}: ${days.map((x) => `${day(x.d)} ${x.n}`).join(", ")}">
+    ${days.map((x, i) => `<div title="${day(x.d)}: ${x.n}"><span>${x.n || ""}</span><i style="height:${(x.n / max) * 100}%"></i><small>${i % Math.ceil(days.length / 7) === (days.length - 1) % Math.ceil(days.length / 7) ? day(x.d) : ""}</small></div>`).join("")}</figure>`;
+}
+function bars(list, cls = "") {
+  const max = Math.max(1, ...list.map((x) => x.n));
+  return `<ul class="bars ${cls}">${list.map((x) => `<li><span>${esc(x.label)}</span><div><i style="width:${x.n ? Math.max(2, (x.n / max) * 100) : 0}%"></i></div><b>${num(x.n)}</b></li>`).join("")}</ul>`;
+}
+const PARTS = [["sent", "Ждём ответа"], ["test", "Тестовое"], ["interview", "Собеседование"], ["offer", "Оффер"], ["rejected", "Отказ"]];
+function split(o) {
+  const total = PARTS.reduce((s, [k]) => s + (o[k] || 0), 0);
+  if (!total) return `<p class="dim">Пока нечего показывать: откликов нет.</p>`;
+  return `<div class="split">${PARTS.filter(([k]) => o[k]).map(([k]) => `<i class="o-${k}" style="flex:${o[k]}"></i>`).join("")}</div>
+    <ul class="legend">${PARTS.map(([k, l]) => `<li><i class="o-${k}"></i>${l} <b>${o[k] || 0}</b></li>`).join("")}</ul>`;
+}
+const tile = (label, value, hint, link) => `<${link ? `a href="${link}"` : "div"} class="tile"><span>${label}</span><b>${value}</b><small>${hint}</small></${link ? "a" : "div"}>`;
+
+function today(d) {
+  const t = d.task, busy = !!(t.running || t.queue.length), l = d.last, c = d.coverage, u = d.pulse || { days: [], outcomes: {}, total: 0, answered: 0, good: 0 };
+  const state = busy ? esc(t.progress || "Начинаю…") : l ? `Прошлый запуск, ${when(l.at)}: ${esc(l.text)}.` : "Ещё не запускал.";
+  return `
+    <section class="hero card">
+      <div>
+        <h1>${busy ? (t.stopping ? "Останавливаюсь" : "Ищу и откликаюсь") : "Отправлено за неделю: " + d.sent_week}</h1>
+        <p class="${busy ? "" : "dim"}" aria-live="polite">${state}</p>
+        <div class="row go">
+          ${busy ? `<button class="big" data-do="stop" ${t.stopping ? "disabled" : ""}>Стоп</button>` : `<button class="main big" data-do="go">Найти и откликнуться</button>`}
+          ${busy ? `<span class="dim">Текущая форма дозаполнится, новых не будет.</span>` : d.ready ? `<span class="dim">Готовы к отправке: ${d.ready}</span>` : ""}
+        </div>
+      </div>
+      ${radar(d, busy)}
+    </section>
+    ${d.setup?.length ? `<p class="card bad">Сначала заполни <a href="#profile">Профиль</a>. Не хватает: ${d.setup.map(esc).join(", ")}.</p>` : ""}
+    ${busy ? `<section class="card">${running(d)}</section>` : ""}
+    ${d.windows.length ? `<ul class="list card">${d.windows.map((w) => `<li><div class="what"><b>${esc(w.title)}</b>, ${esc(w.company)}<div class="${w.mine ? "" : "dim"}">${esc(w.stage)}</div></div>
+      <div class="act">${!w.visible ? "" : w.mine ? `<button class="main" data-job="${w.id}" data-act="front">Показать окно</button>` : `<button data-job="${w.id}" data-act="take">Взять управление</button>`}</div></li>`).join("")}</ul>` : ""}
+    ${t.fast && !d.windows.length ? `<p>Открыто окно браузера: ${esc(t.fast.replace(/ #\d+$/, ""))}. Закончи в нём.</p>` : ""}
+    ${!busy && l?.problems?.length ? `<p class="bad">${l.problems.map(esc).join("<br>")}</p>` : ""}
+    ${d.pulse ? "" : `<p class="card">Чтобы заработали графики, перезапусти JobRadar.</p>`}
+    <div class="tiles">
+      ${tile("Сегодня", d.sent_today, "откликов ушло", "#sent")}
+      ${tile("Всего", num(u.total), "откликов", "#stats")}
+      ${tile("Ответили", u.answered, `из них хорошие: ${u.good}`, "#stats")}
+      ${tile("Ждут тебя", d.queue_count, d.queue_count ? "открыть очередь" : "всё сделано", "#queue")}
+    </div>
+    ${d.alerts.length ? `<section class="card accent"><h2>Тебе ответили</h2><ul class="list">${d.alerts.map((m) => `<li><div class="what"><b>${esc(m.company)}</b>, ${m.kind === "test" ? "тестовое" : "приглашение"}
+      <div class="dim">${esc(m.subject)}. ${m.deadline ? "Срок: " + esc(m.deadline) : "Срок в письме не указан"}</div></div>
+      <div class="act"><button class="main" data-mail="reply" data-ref="${esc(m.message_id)}">Ответить</button> ${out("https://mail.google.com/mail/u/0/#all/" + m.message_id, "Открыть письмо")} <button data-reply="${esc(m.message_id)}">Сделано</button></div></li>`).join("")}</ul></section>` : ""}
+    <div class="grid">
+      <section class="card"><h2>Отклики за две недели</h2>${columns(u.days, "Отклики по дням")}</section>
+      <section class="card"><h2>Что с ними</h2>${split(u.outcomes)}</section>
+    </div>
+    <section class="card"><h2>Нашёл вакансию сам</h2>
+      <form class="row" data-form="add"><input name="url" type="url" required placeholder="Ссылка на вакансию" aria-label="Ссылка на вакансию"><button>Добавить</button></form></section>
+    <p class="dim">Компаний под наблюдением: ${num(c.total)}, проверено за три дня: ${num(c.fresh)}.</p>`;
+}
+
+/* ---------- Статистика ---------- */
+function stats(d) {
+  const u = d.pulse, b = d.boards;
+  const table = (list, head) => `<div class="scroll"><table><thead><tr><th>${head}</th><th>Откликов</th><th>Ответили</th><th>Хорошие</th></tr></thead><tbody>
+    ${list.map((r) => `<tr><td>${esc(r.label)}</td><td>${r.n}</td><td>${r.answered}<span class="dim"> · ${Math.round((100 * r.answered) / r.n)}%</span></td><td class="${r.good ? "good" : "dim"}">${r.good}</td></tr>`).join("") || `<tr><td colspan="4" class="dim">Пока пусто.</td></tr>`}</tbody></table></div>`;
+  return `<h1>Статистика</h1><p class="dim">Что из отправленного даёт ответы. На малых числах проценты ничего не значат: выводы делай от двадцати откликов в строке.</p>
+    <section class="card"><h2>Отклики за 30 дней</h2>${columns(u.days, "Отклики по дням")}</section>
+    <section class="card"><h2>Чем закончились: ${num(u.total)}</h2>${split(u.outcomes)}</section>
+    <div class="grid"><section class="card"><h2>По ролям</h2>${table(d.roles, "Роль")}</section>
+      <section class="card"><h2>Сколько молчат</h2>${bars(d.silent)}</section></div>
+    <section class="card"><h2>Откуда вакансии</h2>${table(d.sources, "Источник")}</section>
+    <section class="card"><h2>Компании под наблюдением</h2>${bars([["hot", "Горячие: есть подходящие"], ["normal", "Обычные"], ["empty", "Без вакансий"], ["new", "Ещё не проверены"], ["dead", "Не отвечают"]].map(([k, l]) => ({ label: l, n: b[k] || 0 })))}</section>`;
+}
+
+/* ---------- Моя очередь ---------- */
+const MAIN = { send: "Откликнуться", open: "Открыть в окне", mark_sent: "Да, ушло" };
+// Цветной кружок с буквой: компании различаются с первого взгляда.
+function avatar(name) {
+  const n = (name || "?").trim(), hue = [...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  return `<span class="ava" style="--h:${hue}" aria-hidden="true">${esc(n[0].toUpperCase())}</span>`;
+}
+const WHY = [["Локация", /^(?!ИИ).*(офис|гибрид|remote только|локац|стран|город)/i], ["Опыт", /^(?!ИИ).*(опыт|сеньор|senior|уровень)/i], ["ИИ", /^ИИ/]];
+function reason(text) {
+  if (!text) return "";
+  const at = WHY.findIndex(([, re]) => re.test(text));
+  return `<p class="why">${at < 0 ? "" : `<span class="tag t-${at}">${WHY[at][0]}</span>`}<span>${esc(text.replace(/^ИИ:\s*/, ""))}</span></p>`;
+}
+const meta = (...parts) => `<div class="meta">${parts.filter(Boolean).map((p) => `<span>${esc(p)}</span>`).join("")}</div>`;
+function row(j, actions, extra = "", check = "") {
+  return `<li class="job">${check}${avatar(j.company)}<div class="what">${out(j.url, j.title)}${meta(j.company === "?" ? "Компания не указана" : j.company, j.location)}${extra}</div><div class="act">${actions}</div></li>`;
+}
+function queueItem(i) {
+  if (i.kind === "question") {
+    const o = i.options || [];
+    const field = o.length
+      ? `<select name="value" required aria-label="Ответ"><option value="">Выбери ответ</option>${o.map((x) => `<option ${x === i.suggest ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`
+      : `<input name="value" required placeholder="Твой ответ" aria-label="Ответ" value="${esc(i.suggest)}">`;
+    return `<li class="job card">${avatar(i.company)}<div class="what"><b>${esc(i.title)}</b>
+      <div class="dim">${esc(i.company)}. ${i.legal ? "Юридический вопрос, нужен твой ответ. " : ""}${i.blocked > 1 ? `Ждут вакансий: ${i.blocked}.` : "Ответишь один раз, дальше сам."}</div>
+      <form class="row answer" data-form="answer" data-id="${esc(i.id)}">${field}<button class="main">${i.suggest ? "Подтвердить" : "Ответить"}</button></form></div></li>`;
+  }
+  const code = i.action === "code"
+    ? `<form class="row answer" data-form="code" data-id="${i.id}"><input name="code" required autocomplete="one-time-code" placeholder="Код из письма" aria-label="Код из письма"><button class="main">Ввести</button></form>` : "";
+  const main = i.action === "site" ? `<button class="main" data-site="${href(i.url)}">Открыть сайт</button>` : MAIN[i.action] ? `<button class="main" data-job="${i.id}" data-act="${i.action}">${MAIN[i.action]}</button>` : "";
+  const mine = i.action === "site" || i.action === "open" ? `<button data-job="${i.id}" data-act="mark_sent">Я уже подал</button>` : "";
+  const mail = i.email ? `<button data-mail="apply" data-ref="${i.id}">Подать письмом</button>` : "";
+  return row(i, `${main}${mail}${mine}<button class="link" data-job="${i.id}" data-act="skip">Убрать</button>`, reason(i.why) + code,
+    `<input type="checkbox" data-pick="${i.id}" ${picked.has(i.id) ? "checked" : ""} aria-label="Выбрать: ${esc(i.title)}">`).replace('class="job"', 'class="job card"');
+}
+function queue(d) {
+  const jobs = d.items.filter((i) => i.kind === "job"), n = jobs.filter((i) => picked.has(i.id)).length;
+  const canSend = jobs.filter((i) => picked.has(i.id) && i.action === "send").length;
+  return `<h1>Моя очередь</h1><p class="dim">${d.items.length ? "Здесь только то, что без тебя не сделать." : ""}</p>
+    ${d.items.length ? "" : `<section class="card empty"><div class="radar" aria-hidden="true"><b></b></div><h2>Всё разобрано</h2><p class="dim">Пусто. Всё, что можно, программа делает сама.</p></section>`}
+    ${jobs.length ? `<div class="row bar"><label class="check"><input type="checkbox" data-pick="all" ${n && n === jobs.length ? "checked" : ""}>Выбрать всё</label>
+      ${n ? `<span class="dim">Выбрано ${n}</span>${canSend ? `<button class="main" data-bulk="send">Откликнуться: ${canSend}</button>` : ""}<button data-bulk="skip">Убрать выбранные</button>` : ""}</div>` : ""}
+    <ul class="jobs">${d.items.map(queueItem).join("")}</ul>
+    ${d.no_form.length ? `<details class="card"><summary>Без формы: ${d.no_form.length}</summary><p class="dim">Подходят, но форму работодателя найти не удалось, есть только объявление на чужом сайте.</p>
+      <ul class="jobs">${d.no_form.map((j) => row(j, `<button data-site="${href(j.url)}">Открыть сайт</button>${j.email ? `<button data-mail="apply" data-ref="${j.id}">Подать письмом</button>` : ""}<button data-job="${j.id}" data-act="mark_sent">Я подал</button><button class="link" data-job="${j.id}" data-act="skip">Убрать</button>`)).join("")}</ul></details>` : ""}
+    ${d.sample.length ? `<details class="card"><summary>Проверь фильтр: ${d.sample.length} отсеянных за неделю</summary><p class="dim">Если что-то выброшено зря, верни. По этим отметкам правлю правила.</p>
+      <ul class="jobs">${d.sample.map((j) => row(j, `<button data-job="${j.id}" data-act="misfilter">Вернуть</button>`, reason(j.why))).join("")}</ul>
+      <button class="main" data-do="sample_done">Остальное верно</button></details>` : ""}`;
+}
+
+/* ---------- Отклики ---------- */
+const REPLY = { test: "Тестовое", interview: "Приглашение", rejection: "Отказ", confirmation: "Подтверждено письмом" };
+function sentRows(d) {
+  const q = filter.q.toLowerCase();
+  const rows = d.items.filter((i) => (!filter.outcome || i.outcome === filter.outcome) && (!q || `${i.company} ${i.title}`.toLowerCase().includes(q)));
+  return rows.map((i) => `<tr><td>${day(i.at)}</td><td>${out(i.url, i.title)}<div class="dim">${esc(i.company)}</div></td>
+    <td><select data-outcome="${i.id}" aria-label="Статус: ${esc(i.company)}">${Object.entries(OUTCOMES).map(([k, v]) => `<option value="${k}" ${k === i.outcome ? "selected" : ""}>${v}</option>`).join("")}</select></td>
+    <td>${i.reply ? `${out("https://mail.google.com/mail/u/0/#all/" + i.reply.message_id, REPLY[i.reply.kind])} <span class="dim">${day(i.reply.received_at)}${i.reply.deadline ? ", срок: " + esc(i.reply.deadline) : ""}</span>` : `<span class="dim">нет</span>`}</td>
+    <td>${i.mode === "auto" ? "программа" : i.mode === "fill" ? "вместе" : "ты"}${i.cv ? `, <a href="/api/job/${i.job_id}/cv.pdf" target="_blank">резюме</a>` : ""}${i.asked ? `<div class="dim">просил ${esc(i.asked)}</div>` : ""}<div><button class="link" data-mail="followup" data-ref="${i.job_id}">Написать им</button></div></td></tr>`).join("") || `<tr><td colspan="5" class="dim">Ничего не нашлось.</td></tr>`;
+}
+// Ступени отличаются в тысячи раз, поэтому ширина по корню, а рядом точное число и доля от предыдущей ступени.
+function funnel(steps) {
+  const top = Math.max(1, steps[0][1]);
+  return `<ol class="funnel">${steps.map(([k, v], i) => `<li><span>${k}</span><div><i style="width:${v ? Math.max(3, Math.sqrt(v / top) * 100) : 0}%"></i></div><b>${num(v)}</b><small>${i && steps[i - 1][1] ? `${v && (100 * v) / steps[i - 1][1] < 1 ? "<1" : Math.round((100 * v) / steps[i - 1][1])}%` : ""}</small></li>`).join("")}</ol>`;
+}
+function sent(d) {
+  return `<h1>Отклики</h1><p class="dim">Воронка за семь дней</p>
+    <section class="card">${funnel(d.funnel)}</section>
+    <div class="row"><input id="q" type="search" placeholder="Компания или должность" aria-label="Поиск" value="${esc(filter.q)}">
+      <select id="outcome" aria-label="Статус"><option value="">Все статусы</option>${Object.entries(OUTCOMES).map(([k, v]) => `<option value="${k}" ${filter.outcome === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+    <div class="scroll"><table><thead><tr><th>Дата</th><th>Вакансия</th><th>Статус</th><th>Ответ</th><th>Кто подал</th></tr></thead><tbody id="rows">${sentRows(d)}</tbody></table></div>
+    <h2>Почему остальное не ушло</h2>
+    <div class="grid"><section class="card"><p class="dim">Подходят, но не отправлены</p>${bars(d.not_sent)}</section><section class="card"><p class="dim">Отсеяны за семь дней</p>${bars(d.rejected, "muted")}</section></div>`;
+}
+
+/* ---------- Профиль ---------- */
+const GROUPS = [
+  ["Контакты и ссылки", [["first_name", "Имя латиницей"], ["last_name", "Фамилия латиницей"], ["email", "Почта"], ["phone", "Телефон"], ["city", "Город"], ["country", "Страна"], ["address_street", "Адрес"], ["postal_code", "Индекс"],
+    ["telegram", "Telegram"], ["linkedin", "LinkedIn"], ["github", "GitHub"], ["portfolio", "Портфолио"]]],
+  ["Образование и опыт", [["education.school", "Вуз (по-английски)"], ["education.degree", "Программа"], ["education.start", "Год поступления"], ["education.end", "Год выпуска"], ["education.status", "Курс (например 2nd year)"], ["current_job.company", "Где работаешь"], ["current_job.title", "Должность"], ["current_job.start", "Работаешь с (2026-09)"], ["years_experience", "Лет коммерческого опыта"], ["english", "Английский (A2, B1, B2, C1)"], ["citizenship", "Гражданство"], ["wants", "Какую работу ищешь (по-английски)", 1], ["stack", "Навыки через запятую", 1]]],
+  ["Условия", [["salary.full_time_usd_month", "Минимум в месяц, USD"], ["salary.part_time_usd_month", "Минимум за неполный день, USD"], ["salary.hourly_usd", "Минимум в час, USD"],
+    ["availability.start", "Когда можешь начать"], ["availability.notice_period", "Сколько отрабатывать"], ["work.work_authorization", "Право на работу", 1], ["work.military_status", "Воинский учёт", 1]]],
+];
+const get = (o, k) => k.split(".").reduce((x, y) => x?.[y], o);
+function profile(d) {
+  const p = d.profile, g = d.gmail, tg = d.telegram, s = d.settings;
+  s.show_browser = !s.headless;
+  const sw = (k, text) => `<p><label class="check"><input type="checkbox" data-setting="${k}" ${s[k] ? "checked" : ""}>${text}</label></p>`;
+  const open = d.answers.filter((a) => a.answer === null), have = d.answers.filter((a) => a.answer !== null);
+  const ans = (a) => `<li><div class="what"><b>${esc(a.question)}</b><form class="row answer" data-form="bank" data-id="${esc(a.key)}"><input name="value" required value="${esc(Array.isArray(a.answer) ? a.answer.join(", ") : a.answer)}" placeholder="Ответа ещё нет" aria-label="Ответ">
+      ${a.legal ? `<label class="check"><input type="checkbox" name="auto" ${a.auto_ok ? "checked" : ""}>отправлять без меня</label>` : ""}<button>Сохранить</button></form></div>
+      <div class="act">${a.answer !== null ? `<button class="link" data-del="${esc(a.key)}">Удалить</button>` : ""}</div></li>`;
+  return `<h1>Профиль</h1><p class="dim">Из этого заполняются анкеты.</p>
+    <form data-form="profile">${GROUPS.map(([t, fs]) => `<h2>${t}</h2><div class="form">${fs.map(([k, l, wide]) => { const v = get(p, k); return `<label class="${wide ? "wide" : ""}">${l}<input name="${k}" value="${esc(Array.isArray(v) ? v.join(", ") : v)}"></label>`; }).join("")}</div>`).join("")}
+      ${p.languages?.length ? `<h2>Языки</h2><p>${p.languages.map((l) => `${esc(l.language)}: ${esc(l.level)}`).join(", ")}</p>` : ""}
+      <h2>Факты обо мне</h2><p class="dim">ИИ пишет ответы и подправляет резюме только из этого текста и резюме.</p><textarea name="facts" rows="10" aria-label="Факты обо мне">${esc(d.facts)}</textarea>
+      <div class="save"><button class="main">Сохранить профиль</button></div></form>
+    <h2>Резюме</h2><p class="dim">Обязателен dev.pdf. По названию вакансии берутся ещё backend, frontend, support, qa, seo, ai, data (.pdf), если они есть.</p>
+    <ul class="list">${d.cv.map((f) => `<li><div class="what"><a href="/api/cv/${encodeURIComponent(f)}" target="_blank">${esc(f)}</a></div><div class="act"><button class="link" data-cvdel="${esc(f)}">Удалить</button></div></li>`).join("")}</ul>
+    <p><label class="check"><input type="file" id="cv" accept="application/pdf" aria-label="Загрузить резюме в PDF"></label></p>
+    ${sw("tailor_cv", "Переписывать резюме под каждую вакансию")}
+    <h2>Готовые ответы</h2>
+    ${open.length ? `<details open><summary>Без ответа: ${open.length}</summary><ul class="list">${open.map(ans).join("")}</ul></details>` : ""}
+    <details><summary>С ответом: ${have.length}</summary><ul class="list">${have.map(ans).join("")}</ul></details>
+    <h2>Gmail</h2>
+    ${g.connected ? (g.send ? `<p class="good">Подключён: читает почту, письма отправляет только по твоей кнопке.</p>` : `<p class="dim">Подключён на чтение. Чтобы отвечать из панели, дай ещё право на отправку.</p><button class="main" data-gmail="connect">Разрешить отправку</button>`) : g.client ? `<p class="dim">Осталось дать согласие в браузере, только на чтение.</p><button class="main" data-gmail="connect">Подключить Gmail</button>`
+      : `<p class="dim">Нужен файл доступа. В ${out("https://console.cloud.google.com/apis/library/gmail.googleapis.com", "Google Cloud")} включи Gmail API, затем в ${out("https://console.cloud.google.com/apis/credentials", "Credentials")} создай OAuth client типа Desktop app и скачай JSON.</p><input type="file" id="gclient" accept="application/json" aria-label="Файл доступа Gmail">`}
+    <h2>Telegram</h2>
+    ${tg.configured ? sw("telegram_enabled", "Присылать итоги, вопросы и приглашения, принимать команды") : `<p class="dim">Создай бота у @BotFather, впиши токен в файл .env рядом с программой (TELEGRAM_BOT_TOKEN=…), напиши боту /start и запусти telegram-setup.bat.</p>`}
+    <h2>Работа программы</h2>
+    ${sw("show_browser", "Показывать окно браузера во время отклика")}
+    ${sw("background_search", "Искать вакансии, пока программа открыта")}
+    ${sw("autoapply_after_search", "Отправлять отклики и по расписанию, а не только по кнопке")}
+    ${sw("windows_toast", "Уведомления Windows")}`;
+}
+
+/* ---------- Письмо ---------- */
+const box = document.getElementById("mail");
+let letter = null;
+async function openMail(kind, ref, button) {
+  button.disabled = true;
+  say("Пишу черновик, это до минуты…");
+  try {
+    letter = await api("/api/mail/draft", { kind, ref });
+    box.querySelector("[name=to]").value = letter.to;
+    box.querySelector("[name=subject]").value = letter.subject;
+    box.querySelector("[name=body]").value = letter.body;
+    box.querySelector("[name=cv]").checked = letter.attach_cv;
+    box.querySelector(".hint").textContent = T(letter.note || "Прочитай перед отправкой: письмо уйдёт с твоей почты и отозвать его нельзя.");
+    note.textContent = "";
+    box.showModal();
+  } catch (e) { say(e.message); }
+  button.disabled = false;
+}
+box.querySelector("[data-close]").addEventListener("click", () => box.close());
+box.querySelector("[data-send]").addEventListener("click", async (e) => {
+  const v = (n) => box.querySelector(`[name=${n}]`);
+  e.target.disabled = true;
+  try {
+    await api("/api/mail/send", { ...letter, to: v("to").value, subject: v("subject").value, body: v("body").value, attach_cv: v("cv").checked });
+    box.close(); say("Письмо отправлено."); await load("keep");
+  } catch (err) { box.querySelector(".hint").textContent = T(err.message); }
+  e.target.disabled = false;
+});
+
+/* ---------- Каркас ---------- */
+const VIEWS = { today, queue, sent, stats, profile };
+const URLS = { today: "/api/today", queue: "/api/queue", sent: "/api/applications", stats: "/api/stats", profile: "/api/profile" };
+const where = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "today");
+// Не перерисовываем то, что человек сейчас заполняет.
+const typing = () => { const a = document.activeElement; return page.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox"; };
+const dirty = () => [...page.querySelectorAll("form input:not([type=checkbox]), form textarea")].some((e) => e.value !== e.defaultValue);
+
+// Меняем только то, что изменилось: иначе каждые 1,5 с страница строится заново и анимации дёргаются.
+function morph(from, to) {
+  const a = [...from.childNodes], b = [...to.childNodes];
+  b.forEach((n, i) => {
+    const o = a[i];
+    if (!o) from.appendChild(n);
+    else if (o.nodeName !== n.nodeName) from.replaceChild(n, o);
+    else if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; }
+    else {
+      for (const { name } of [...o.attributes]) if (name !== "open" && !n.hasAttribute(name)) o.removeAttribute(name);
+      for (const { name, value } of [...n.attributes]) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
+      morph(o, n);
+      if (o.type === "checkbox") o.checked = n.hasAttribute("checked");
+      else if (/^(INPUT|SELECT|TEXTAREA)$/.test(o.nodeName) && o.type !== "file" && o.value !== n.value) o.value = n.value;
+    }
+  });
+  a.slice(b.length).forEach((n) => n.remove());
+}
+function draw(force) {
+  const html = VIEWS[where()](data);
+  if (html === shown || (!force && (typing() || dirty()))) return;
+  const open = [...page.querySelectorAll("details")].map((x) => x.open);
+  const next = document.createElement("template");
+  next.innerHTML = shown = html;
+  localize(next.content);
+  morph(page, next.content);
+  if (!force || force === "keep") page.querySelectorAll("details").forEach((x, i) => { if (open[i] !== undefined) x.open = open[i]; });
+}
+async function load(force) {
+  clearTimeout(timer);
+  const v = where();
+  document.querySelectorAll("nav a").forEach((a) => (a.hash === "#" + v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  let soon = false;
+  try {
+    const d = await api(URLS[v]);
+    if (v !== where()) return;
+    data = cache[v] = d;
+    draw(force);
+    const n = v === "queue" ? d.items.length : v === "today" ? d.queue_count : null;
+    if (n !== null) document.getElementById("qcount").textContent = n || "";
+    soon = v === "today" && !!(d.task.running || d.task.queue.length || d.task.fast || d.windows.length);
+  } catch (e) {
+    if (!data) page.innerHTML = `<p class="bad">${esc(T(e.message))}</p>`;
+    else say(e.message);
+  }
+  timer = setTimeout(load, soon ? 1500 : v === "profile" ? 60000 : 15000);
+}
+async function act(fn, ok) {
+  try {
+    const r = await fn();
+    if (ok) say(typeof ok === "function" ? ok(r) : ok);
+    await load("keep");
+  } catch (e) { say(e.message); }
+}
+const requeued = (r) => (r.requeued ? `Сохранено. Уйдут в следующий запуск: ${r.requeued}.` : "Сохранено.");
+const toBase64 = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = no; r.readAsDataURL(f); });
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const d = b.dataset;
+  if (d.lang) {
+    try { localStorage.setItem("jr-lang", d.lang); } catch { /* приватное окно */ }
+    api("/api/settings", { lang: d.lang }).catch(() => {}).finally(() => location.reload());
+  }
+  else if (d.do === "go") act(() => api("/api/go", {}));
+  else if (d.do === "stop") act(() => api("/api/stop", {}));
+  else if (d.do === "sample_done") act(() => api("/api/sample_done", {}), "Спасибо, следующая проверка через неделю.");
+  else if (d.mail) openMail(d.mail, d.ref, b);
+  else if (d.reply) act(() => api("/api/reply_done", { message_id: d.reply }), "Убрал из напоминаний.");
+  else if (d.site) window.open(d.site, "_blank", "noopener");
+  else if (d.job) {
+    b.disabled = true;
+    picked.delete(+d.job);
+    if (d.act === "skip") return act(async () => { await api(`/api/job/${d.job}/skip`, {}); say("Убрал из очереди.", d.job); });
+    act(() => api(`/api/job/${d.job}/${d.act}`, {}), { open: "Открываю окно и заполняю форму. Проверь и нажми отправку в нём.", send: "Отправляю. Итог будет в разделе «Сегодня».", misfilter: "Вернул в очередь.", unskip: "Вернул.", take: "Окно твоё. Закончи анкету и нажми отправку, я увижу." }[d.act]);
+  } else if (d.bulk) {
+    const jobs = data.items.filter((i) => i.kind === "job" && picked.has(i.id) && (d.bulk === "skip" || i.action === "send")).map((i) => i.id);
+    if (d.bulk === "skip" && !confirm(T(`Убрать из очереди: ${jobs.length}?`))) return;
+    jobs.forEach((i) => picked.delete(i));
+    act(() => api("/api/bulk", { ids: jobs, action: d.bulk }), d.bulk === "skip" ? `Убрал: ${jobs.length}.` : `Отправляю: ${jobs.length}. Ход виден в разделе «Сегодня».`);
+  } else if (d.del) { if (confirm(T("Удалить ответ?"))) act(() => api("/api/answers", { key: d.del, delete: true }), "Удалил."); }
+  else if (d.cvdel) { if (confirm(T(`Удалить ${d.cvdel}?`))) act(() => api("/api/cv", { name: d.cvdel, delete: true }), "Удалил."); }
+  else if (d.gmail) act(() => api("/api/gmail", { action: d.gmail }), "Открываю браузер: дай согласие на чтение почты.");
+});
+document.addEventListener("change", async (e) => {
+  const t = e.target, d = t.dataset;
+  if (d.pick) {
+    const ids = data.items.filter((i) => i.kind === "job").map((i) => i.id);
+    if (d.pick === "all") ids.forEach((i) => (t.checked ? picked.add(i) : picked.delete(i)));
+    else t.checked ? picked.add(+d.pick) : picked.delete(+d.pick);
+    draw("keep");
+  } else if (d.setting) act(() => api("/api/settings", { [d.setting]: t.checked }), "Сохранено.");
+  else if (d.outcome) act(() => api("/api/application/" + d.outcome, { outcome: t.value }), "Сохранено.");
+  else if (t.id === "outcome") { filter.outcome = t.value; document.getElementById("rows").innerHTML = sentRows(data); }
+  else if (t.id === "cv" && t.files[0]) { const f = t.files[0]; act(async () => api("/api/cv", { name: f.name, data: await toBase64(f) }), "Резюме загружено."); }
+  else if (t.id === "gclient" && t.files[0]) {
+    const text = await t.files[0].text();
+    act(async () => { let j; try { j = JSON.parse(text); } catch { throw new Error("Это не JSON-файл из Google Cloud."); } return api("/api/gmail", { action: "client", json: j }); }, "Файл принят, осталось подключить.");
+  }
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "q") { filter.q = e.target.value; document.getElementById("rows").innerHTML = sentRows(data); }
+});
+document.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target, v = Object.fromEntries(new FormData(f));
+  const send = f.querySelector("button");
+  document.activeElement?.blur();
+  if (send) send.disabled = true;
+  const done = (fn, ok) => act(fn, ok).finally(() => { if (send) send.disabled = false; });
+  if (f.dataset.form === "add") done(async () => { const r = await api("/api/add_url", v); f.reset(); return r; }, (r) => r.message || (r.duplicate ? "Эта вакансия уже есть." : `Добавил: ${r.title}, ${r.company}. Уйдёт в следующий запуск.`));
+  else if (f.dataset.form === "answer") done(() => api("/api/question_answer", { fingerprint: f.dataset.id, value: v.value, auto_ok: true }), requeued);
+  else if (f.dataset.form === "code") done(() => api(`/api/job/${f.dataset.id}/code`, { code: v.code }), "Ввожу код.");
+  else if (f.dataset.form === "bank") {
+    const auto = f.querySelector("[name=auto]");
+    done(() => api("/api/answers", { key: f.dataset.id, question: f.closest("li").querySelector("b").textContent, answer: v.value, ...(auto ? { auto_ok: auto.checked } : {}) }), requeued);
+  } else if (f.dataset.form === "profile") {
+    const { facts, ...all } = v;
+    const fields = Object.fromEntries(Object.entries(all).filter(([k]) => f.elements[k].value !== f.elements[k].defaultValue));
+    done(() => api("/api/profile", { fields, ...(facts !== data.facts ? { facts } : {}) }), "Профиль сохранён.");
+  }
+});
+window.addEventListener("hashchange", () => {
+  data = cache[where()] ?? null; shown = ""; page.innerHTML = data ? "" : `<p class="dim">${T("Загружаю…")}</p>`; window.scrollTo(0, 0);
+  if (data) draw(true);
+  load(true);
+});
+load(true);
+api(URLS.sent).then((d) => (cache.sent ??= d)).catch(() => {}); // «Отклики» готовы до первого клика
+
+// переключатель языка и перевод того, что уже лежит в index.html
+localize(document.body);
+api("/api/settings", { lang: LANG }).catch(() => {}); // Telegram и ИИ говорят на том же языке
+document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === LANG)));

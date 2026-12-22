@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+profile.yaml
+answers_bank.yaml
+facts.md
+settings.json
+cover_letter_template.md
+cv/
+data/*
+!data/registry_boards.tsv
+*.db
+*.db-*
+*.db.*
+__pycache__/
+*.pyc

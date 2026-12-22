@@ -1,0 +1,75 @@
+# Шаблон профиля. Всё это заполняется в панели, раздел «Профиль»; файл руками править не нужно.
+# Пусто = факта нет: вопрос из анкеты уйдёт тебе, ответ запомнится.
+
+first_name: ""
+last_name: ""
+full_name: ""
+preferred_name: ""
+email: ""
+phone: ""
+phone_country_code: "+380"
+phone_local: ""
+date_of_birth: ""
+over_18: true
+city: ""
+country: Ukraine
+country_code: UA
+timezone: "Europe/Kyiv (UTC+2, UTC+3 летом)"
+address_street: null
+postal_code: null
+citizenship: Ukrainian
+telegram: null
+linkedin: ""
+github: ""
+portfolio: ""
+website: ""
+
+english: ""          # A2, B1, B2, C1
+wants: ""            # какую работу ищешь, по-английски; пусто = любая джуновская IT
+languages: []
+
+education:
+  school: ""
+  degree: ""
+  field: ""
+  start: null
+  end: null
+  status: ""
+  completed: false   # true, если диплом уже получен
+
+current_job:
+  company: ""
+  title: ""
+  start: ""
+  remote: true
+
+years_experience: 0
+stack: []            # навыки через запятую, например python, react, sql
+
+salary:
+  full_time_usd_month: null
+  part_time_usd_month: null
+  internship: "standard internship stipend for the role"
+  hourly_usd: null
+  answer_internship: "I'm happy with the standard internship stipend for this role"
+
+availability:
+  start: "Within 2 weeks of an offer"
+  notice_period: "2 weeks"
+  hours_per_week_full_time: 40
+  hours_per_week_part_time: "20-30"
+  can_work_us_hours: false
+  employment_types: [full-time, part-time, contract, internship]
+
+work:
+  work_authorization: "Ukrainian citizen based in Ukraine. I can work remotely as a contractor and don't need visa sponsorship for remote work."
+  needs_sponsorship: false
+  willing_to_relocate: null
+  contractor_ok: true
+  sole_proprietor: false
+  time_tracking_ok: null
+  internet_backup: null
+  own_equipment: null
+  military_status: null
+
+how_heard: "Found the role on {source}."
