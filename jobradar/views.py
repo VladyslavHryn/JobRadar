@@ -8,7 +8,7 @@ import time
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 
-from jobradar import db
+from jobradar import accounts, db, mcp
 from jobradar.config import CV_DIR, load_facts, load_profile, load_settings
 from jobradar.i18n import ai_reasons
 from jobradar.outbox import apply_email, can_send
@@ -73,6 +73,14 @@ def main_action(j: dict) -> tuple[str, str]:
     return "site", why[:160] or "Подать можно только на сайте."
 
 
+def signed(url: str | None) -> dict | None:
+    """Если на сайте вакансии выполнен вход: {name, fill} для кнопок в очереди."""
+    site = accounts.site_for(url)
+    if not site or site not in db.kv_get("accounts", {}):
+        return None
+    return {"name": accounts.SITES[site][0], "fill": accounts.SITES[site][3]}
+
+
 def my_queue() -> dict:
     """«Моя очередь»: только то, что программа не может сделать сама."""
     with db.db() as con:
@@ -91,10 +99,11 @@ def my_queue() -> dict:
         if act == "send" and db.is_aggregator(j["url"]):
             act = "site"
         items.append({"kind": "job", "id": j["id"], "title": j["title"], "company": j["company"] if j["company"] not in ("?", "Company") else "Компания не указана",
-                      "location": j["location"], "url": j["url"], "action": act, "email": apply_email(j["description"]), "why": why, "date": (j["posted_at"] or j["found_at"] or "")[:10]})
+                      "location": j["location"], "url": j["url"], "action": "djinni" if mcp.djinni_id(j["url"]) and mcp.connected("djinni") else act, "email": apply_email(j["description"]), "account": signed(j["url"]), "why": why, "date": (j["posted_at"] or j["found_at"] or "")[:10]})
     questions = [{"kind": "question", "id": q["fingerprint"], "title": q["text"], "company": q["example_company"], "options": q["options"],
                   "blocked": q["blocked_jobs"], "legal": q["risk"] == "legal", "suggest": q["suggest"]} for q in qs]
     for j in no_form:
+        j["account"] = signed(j["url"])
         j["email"] = apply_email(j.pop("description", ""))
     codes = [i for i in items if i["action"] == "code"]
     checked = sample()
@@ -248,7 +257,7 @@ def profile() -> dict:
     from jobradar import mail, telegram
     s = load_settings()
     from jobradar.profile import answerer
-    return {"ai": answerer.ai_status(), "profile": load_profile(), "facts": load_facts(), "settings": {k: s[k] for k in SETTINGS_UI},
+    return {"mcp": {k: mcp.connected(k) for k in mcp.SERVERS}, "accounts": accounts.state(), "ai": answerer.ai_status(), "profile": load_profile(), "facts": load_facts(), "settings": {k: s[k] for k in SETTINGS_UI},
             "answers": [{"key": e["key"], "question": e.get("question") or e["key"], "answer": e["answer"],
                          "legal": e.get("kind") == "legal" or e["key"] in answers_bank.LEGAL_KEYS, "auto_ok": bool(e.get("auto_ok"))} for e in answers_bank.load()],
             "cv": sorted(f.name for f in CV_DIR.glob("*.pdf")),

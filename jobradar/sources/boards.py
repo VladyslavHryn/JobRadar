@@ -498,6 +498,9 @@ BOARDS = {"workable_search": workable_search, "cryptocurrencyjobs": cryptocurren
 from jobradar.sources.apis import careerjet, jooble  # noqa: E402  (без ключа в .env возвращают [])
 
 BOARDS.update({"jooble": jooble, "careerjet": careerjet})
+from jobradar.sources.djinni_mcp import djinni_jobs  # noqa: E402  (без подключения Djinni возвращает [])
+
+BOARDS["djinni"] = djinni_jobs
 
 try:  # Indeed/JobSpy: условия Indeed запрещают скрейпинг, поэтому только по явному "enable_jobspy": true в settings.json
     if load_settings().get("enable_jobspy"):

@@ -183,3 +183,5 @@ details.card > p { margin: 10px 0 12px; }
 .filters .rule > select { flex: 0 0 auto; }
 .filters textarea { color: var(--text); }
 .filters .preview:empty { display: none; }
+dialog label[hidden] { display: none; }
+dialog select { color: var(--text); width: 100%; }

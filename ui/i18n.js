@@ -505,6 +505,35 @@ JobRadar: нужен код из письма|JobRadar: потрібен код 
 Добавились бы, например:|Додалися б, наприклад:|Would be added, for example:
 своё правило: не брать {}|своє правило: не брати {}|own rule: exclude {}
 своё правило: нет обязательных слов|своє правило: немає обов’язкових слів|own rule: required words missing
+Сайты с аккаунтом|Сайти з акаунтом|Sites with your account
+Нажми «Войти», войди сам в открывшемся окне и закрой его. Пароль программа не видит и не хранит. Под аккаунтом она сама ничего не нажимает.|Натисни «Увійти», увійди сам у вікні, що відкриється, і закрий його. Пароль програма не бачить і не зберігає. Під акаунтом вона сама нічого не натискає.|Press Sign in, sign in yourself in the window that opens and close it. The app never sees or stores your password and clicks nothing on its own under your account.
+Окно входа открывалось {}|Вікно входу відкривалося {}|Sign-in window opened {}
+Не подключён|Не підключено|Not connected
+Войти|Увійти|Sign in
+Войти заново|Увійти заново|Sign in again
+Выйти|Вийти|Sign out
+Открыть под аккаунтом {}|Відкрити під акаунтом {}|Open with your {} account
+Заполнить анкету|Заповнити анкету|Fill in the form
+Открываю окно. Войди сам и закрой его.|Відкриваю вікно. Увійди сам і закрий його.|Opening a window. Sign in and close it.
+Выхожу.|Виходжу.|Signing out.
+Открываю в окне программы. Дальше ты; закончишь, закрой окно.|Відкриваю у вікні програми. Далі ти; закінчиш, закрий вікно.|Opening in the app window. Over to you; close it when done.
+Отключить|Відключити|Disconnect
+Отключил.|Відключив.|Disconnected.
+Официальный доступ площадок|Офіційний доступ майданчиків|Official platform access
+Откроется страница площадки, ты разрешаешь доступ сам. Пароль программа не видит. С Himalayas берёт прямые ссылки на анкеты работодателей.|Відкриється сторінка майданчика, ти сам дозволяєш доступ. Пароль програма не бачить. З Himalayas бере прямі посилання на анкети роботодавців.|The platform's own page opens and you grant access. The app never sees your password. From Himalayas it takes direct links to employers' forms.
+Подключён|Підключено|Connected
+Подключить {}|Підключити {}|Connect {}
+Открываю страницу площадки в браузере: разреши доступ.|Відкриваю сторінку майданчика в браузері: дозволь доступ.|Opening the platform's page in your browser: allow access.
+Откликнуться на Djinni|Відгукнутися на Djinni|Apply on Djinni
+Djinni: проверь письмо и отправь|Djinni: перевір лист і надішли|Djinni: check the letter and send
+Резюме на Djinni|Резюме на Djinni|CV on Djinni
+Зарплата, $ в месяц: от {} до {}|Зарплата, $ на місяць: від {} до {}|Salary, $ per month: from {} to {}
+Прочитай перед отправкой: отклик уйдёт рекрутеру от твоего имени.|Прочитай перед надсиланням: відгук піде рекрутеру від твого імені.|Read before sending: the application goes to the recruiter in your name.
+Отклик отправлен.|Відгук надіслано.|Application sent.
+это не вакансия Djinni|це не вакансія Djinni|not a Djinni job
+на эту вакансию ты уже откликался на Djinni|на цю вакансію ти вже відгукувався на Djinni|you already applied to this job on Djinni
+отклик уже отправлен или вакансии нет|відгук уже надіслано або вакансії немає|already sent or the job is gone
+ответь на все вопросы работодателя|дай відповідь на всі питання роботодавця|answer all of the employer's questions
 `;
 
 const EXACT = new Map(), PATTERNS = [];

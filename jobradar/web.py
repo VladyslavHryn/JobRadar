@@ -189,6 +189,48 @@ def revive(url: str) -> dict | None:
     return {**out, "message": "Вернул в очередь, уйдёт в следующий запуск."}
 
 
+def djinni_letter(jid: int) -> dict:
+    """Черновик отклика на Djinni: письмо и подсказки к вопросам из фактов о человеке. Ничего не отправляет."""
+    from jobradar import mcp, outbox
+    from jobradar.profile import answerer
+    with db.db() as con:
+        job = db.get_job(con, jid)
+    if not job or not mcp.djinni_id(job["url"]):
+        raise ValueError("это не вакансия Djinni")
+    job = dict(job)
+    form = mcp.djinni_form(mcp.djinni_id(job["url"]))
+    if form["applied"]:
+        with db.db() as con:
+            db.mark_sent_manually(con, jid)
+        raise ValueError("на эту вакансию ты уже откликался на Djinni")
+    letter = outbox._write("apply", job)
+    for q in form["questions"]:
+        try:
+            a = answerer.answer_field(q["text"], "text", None, job)
+            q["value"] = "" if a.get("needs_human") else str(a.get("value") or "")
+        except Exception:
+            q["value"] = ""
+    note = "; ".join(form["blockers"]) or letter.get("note") or "Прочитай перед отправкой: отклик уйдёт рекрутеру от твоего имени."
+    return {"kind": "djinni", "job_id": jid, "body": letter.get("body", ""), "note": note, **form}
+
+
+def djinni_send(b: dict) -> dict:
+    """Человек прочитал и нажал «Отправить»."""
+    from jobradar import mcp
+    jid = int(b["job_id"])
+    with db.db() as con:
+        job = db.get_job(con, jid)
+    if not job or job["status"] == "submitted":
+        raise ValueError("отклик уже отправлен или вакансии нет")
+    answers = [a for a in b.get("answers") or [] if str(a.get("value") or "").strip()]
+    if len(answers) < int(b.get("question_count") or 0):
+        raise ValueError("ответь на все вопросы работодателя")
+    mcp.djinni_apply(mcp.djinni_id(job["url"]), str(b.get("body") or ""), b.get("cv_id"), answers, b.get("salary"))
+    with db.db() as con:
+        db.mark_sent_manually(con, jid)
+    return {"ok": True}
+
+
 def send_selected(ids: list[int]) -> dict:
     """«Откликнуться на выбранные»: по каждой видно, отправлено или почему нет."""
     from jobradar.apply import apply_job
@@ -393,6 +435,27 @@ class H(BaseHTTPRequestHandler):
                 raise Reject(400, str(e)[:200])
         elif p == "/api/filters/preview":
             return self._json(pipeline.preview_filters(b.get("filters") or {}))
+        elif p == "/api/mcp":
+            from jobradar import mcp
+            server = str(b.get("server"))
+            if server not in mcp.SERVERS:
+                raise Reject(400, "неизвестное действие")
+            if b.get("action") == "disconnect":
+                mcp.disconnect(server)
+            else:
+                submit(f"Подключение {mcp.SERVERS[server]['name']}", lambda: mcp.connect(server), fast=True)
+        elif p in ("/api/djinni/draft", "/api/djinni/apply"):
+            try:
+                return self._json(djinni_letter(int(b.get("job_id"))) if p.endswith("draft") else djinni_send(b))
+            except (ValueError, TypeError, KeyError, RuntimeError, OSError) as e:
+                raise Reject(400, str(e)[:300])
+        elif p == "/api/account":
+            from jobradar import accounts
+            site, act = str(b.get("site")), b.get("action")
+            if site not in accounts.SITES or act not in ("connect", "logout"):
+                raise Reject(400, "неизвестное действие")
+            name = accounts.SITES[site][0]
+            submit(f"Вход: {name}" if act == "connect" else f"Выход: {name}", lambda: getattr(accounts, act)(site), fast=True)
         elif p == "/api/question_answer":
             return self._json(question_answer(b))
         elif p == "/api/answers":
@@ -473,8 +536,15 @@ class H(BaseHTTPRequestHandler):
         known = revive(url)
         if known:
             return known
+        from jobradar import mcp
         try:
-            j = from_url(url)
+            j = mcp.himalayas_job(url)
+        except Exception:
+            j = None
+        try:
+            if j:
+                j["apply_url"] = mcp.himalayas_apply_url(url) or url
+            j = j or from_url(url)
             blocked = False
         except Exception as e:
             if getattr(e, "status", None) not in (401, 403, 429, 503):
@@ -504,6 +574,10 @@ class H(BaseHTTPRequestHandler):
             self._bulk([jid], "send")
         elif action == "open":  # видимое окно: форма заполнена, капчу и «Отправить» нажимает пользователь
             submit(f"{job['company']} #{jid}", lambda: apply_job(job, mode="fill", headed=True, force=True, keep_open=True), fast=True)
+        elif action == "browse":  # вакансия под аккаунтом человека: только открыть, нажимает он
+            from jobradar import accounts
+            url = job.get("apply_url") or job.get("url")
+            submit(f"{job['company']} #{jid}", lambda: accounts.browse(url), fast=True)
         elif action in ("take", "front"):
             from jobradar.apply import live
             if not live.request(jid, action):

@@ -205,6 +205,12 @@ const meta = (...parts) => `<div class="meta">${parts.filter(Boolean).map((p) =>
 function row(j, actions, extra = "", check = "") {
   return `<li class="job">${check}${avatar(j.company)}<div class="what">${out(j.url, j.title)}${meta(j.company === "?" ? "Компания не указана" : j.company, j.location)}${extra}</div><div class="act">${actions}</div></li>`;
 }
+// вошёл на сайте вакансии: открыть её под своим аккаунтом в окне программы
+function underAccount(j) {
+  if (!j.account) return "";
+  const open = `<button class="main" data-job="${j.id}" data-act="browse">Открыть под аккаунтом ${esc(j.account.name)}</button>`;
+  return j.account.fill ? `${open}<button data-job="${j.id}" data-act="open">Заполнить анкету</button>` : open;
+}
 function queueItem(i) {
   if (i.kind === "question") {
     const o = i.options || [];
@@ -218,9 +224,11 @@ function queueItem(i) {
   const code = i.action === "code"
     ? `<form class="row answer" data-form="code" data-id="${i.id}"><input name="code" required autocomplete="one-time-code" placeholder="Код из письма" aria-label="Код из письма"><button class="main">Ввести</button></form>` : "";
   const main = i.action === "site" ? `<button class="main" data-site="${href(i.url)}">Открыть сайт</button>` : MAIN[i.action] ? `<button class="main" data-job="${i.id}" data-act="${i.action}">${MAIN[i.action]}</button>` : "";
-  const mine = i.action === "site" || i.action === "open" ? `<button data-job="${i.id}" data-act="mark_sent">Я уже подал</button>` : "";
+  const dj = i.action === "djinni" ? `<button class="main" data-djinni-job="${i.id}">Откликнуться на Djinni</button>` : "";
+  const mine = i.action === "site" || i.action === "open" || i.action === "djinni" ? `<button data-job="${i.id}" data-act="mark_sent">Я уже подал</button>` : "";
   const mail = i.email ? `<button data-mail="apply" data-ref="${i.id}">Подать письмом</button>` : "";
-  return row(i, `${main}${mail}${mine}<button class="link" data-job="${i.id}" data-act="skip">Убрать</button>`, reason(i.why) + code,
+  const acc = underAccount(i);
+  return row(i, `${dj}${acc}${main}${mail}${mine}<button class="link" data-job="${i.id}" data-act="skip">Убрать</button>`, reason(i.why) + code,
     `<input type="checkbox" data-pick="${i.id}" ${picked.has(i.id) ? "checked" : ""} aria-label="Выбрать: ${esc(i.title)}">`).replace('class="job"', 'class="job card"');
 }
 function queue(d) {
@@ -232,7 +240,7 @@ function queue(d) {
       ${n ? `<span class="dim">Выбрано ${n}</span>${canSend ? `<button class="main" data-bulk="send">Откликнуться: ${canSend}</button>` : ""}<button data-bulk="skip">Убрать выбранные</button>` : ""}</div>` : ""}
     <ul class="jobs">${d.items.map(queueItem).join("")}</ul>
     ${d.no_form.length ? `<details class="card"><summary>Без формы: ${d.no_form.length}</summary><p class="dim">Подходят, но форму работодателя найти не удалось, есть только объявление на чужом сайте.</p>
-      <ul class="jobs">${d.no_form.map((j) => row(j, `<button data-site="${href(j.url)}">Открыть сайт</button>${j.email ? `<button data-mail="apply" data-ref="${j.id}">Подать письмом</button>` : ""}<button data-job="${j.id}" data-act="mark_sent">Я подал</button><button class="link" data-job="${j.id}" data-act="skip">Убрать</button>`)).join("")}</ul></details>` : ""}
+      <ul class="jobs">${d.no_form.map((j) => row(j, `${underAccount(j)}<button data-site="${href(j.url)}">Открыть сайт</button>${j.email ? `<button data-mail="apply" data-ref="${j.id}">Подать письмом</button>` : ""}<button data-job="${j.id}" data-act="mark_sent">Я подал</button><button class="link" data-job="${j.id}" data-act="skip">Убрать</button>`)).join("")}</ul></details>` : ""}
     ${d.sample.length ? `<details class="card"><summary>Проверь фильтр: ${d.sample.length} отсеянных за неделю</summary><p class="dim">Если что-то выброшено зря, верни. По этим отметкам правлю правила.</p>
       <ul class="jobs">${d.sample.map((j) => row(j, `<button data-job="${j.id}" data-act="misfilter">Вернуть</button>`, reason(j.why))).join("")}</ul>
       <button class="main" data-do="sample_done">Остальное верно</button></details>` : ""}`;
@@ -299,6 +307,12 @@ function profile(d) {
     <h2>ИИ</h2><p class="dim">Отбирает вакансии и пишет ответы. Выбери, что у тебя есть.</p>
     <div class="row"><select data-choice="ai_provider" aria-label="ИИ">${AIS.map(([k, name]) => `<option value="${k}" ${s.ai_provider === k ? "selected" : ""}>${name}</option>`).join("")}</select></div>
     ${d.ai?.[s.ai_provider] ? `<p class="good">Подключён.</p>` : `<p class="bad">Не подключён. ${(AIS.find(([k]) => k === s.ai_provider) || AIS[0])[2]}</p>`}
+    <h2>Официальный доступ площадок</h2><p class="dim">Откроется страница площадки, ты разрешаешь доступ сам. Пароль программа не видит. С Himalayas берёт прямые ссылки на анкеты работодателей.</p>
+    <ul class="list">${[["djinni", "Djinni"], ["himalayas", "Himalayas"]].map(([k, n]) => `<li><div class="what"><b>${n}</b><div class="dim">${d.mcp?.[k] ? "Подключён" : "Не подключён"}</div></div>
+      <div class="act">${d.mcp?.[k] ? `<button class="link" data-mcp="${k}" data-action="disconnect">Отключить</button>` : `<button class="main" data-mcp="${k}" data-action="connect">Подключить ${n}</button>`}</div></li>`).join("")}</ul>
+    <h2>Сайты с аккаунтом</h2><p class="dim">Нажми «Войти», войди сам в открывшемся окне и закрой его. Пароль программа не видит и не хранит. Под аккаунтом она сама ничего не нажимает.</p>
+    <ul class="list">${(d.accounts || []).map((a) => `<li><div class="what"><b>${esc(a.name)}</b><div class="dim">${a.at ? "Окно входа открывалось " + day(a.at) : "Не подключён"}</div></div>
+      <div class="act"><button data-account="${a.key}" data-action="connect">${a.at ? "Войти заново" : "Войти"}</button>${a.at ? `<button class="link" data-account="${a.key}" data-action="logout">Выйти</button>` : ""}</div></li>`).join("")}</ul>
     <h2>Gmail</h2>
     ${g.connected ? (g.send ? `<p class="good">Подключён: читает почту, письма отправляет только по твоей кнопке.</p>` : `<p class="dim">Подключён на чтение. Чтобы отвечать из панели, дай ещё право на отправку.</p><button class="main" data-gmail="connect">Разрешить отправку</button>`) : g.client ? `<p class="dim">Осталось дать согласие в браузере, только на чтение.</p><button class="main" data-gmail="connect">Подключить Gmail</button>`
       : `<p class="dim">Нужен файл доступа. В ${out("https://console.cloud.google.com/apis/library/gmail.googleapis.com", "Google Cloud")} включи Gmail API, затем в ${out("https://console.cloud.google.com/apis/credentials", "Credentials")} создай OAuth client типа Desktop app и скачай JSON.</p><input type="file" id="gclient" accept="application/json" aria-label="Файл доступа Gmail">`}
@@ -314,11 +328,34 @@ function profile(d) {
 /* ---------- Письмо ---------- */
 const box = document.getElementById("mail");
 let letter = null;
+// Окно отклика на Djinni: то же окно письма, но без адреса и с вопросами работодателя
+function djinniMode(on, extra = "") {
+  box.querySelectorAll("[name=to], [name=subject], [name=cv]").forEach((e) => (e.closest("label").hidden = on));
+  box.querySelector(".extra").innerHTML = extra;
+  localize(box.querySelector(".extra"));
+}
+async function openDjinni(jobId, button) {
+  button.disabled = true;
+  say("Пишу черновик, это до минуты…");
+  try {
+    letter = await api("/api/djinni/draft", { job_id: jobId });
+    const cvs = letter.cvs.length ? `<label>Резюме на Djinni<select name="cv_id">${letter.cvs.map((c) => `<option value="${c.id}" ${c.default ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : "";
+    const rule = letter.salary_rule.must_match ? `<label>${esc(`Зарплата, $ в месяц: от ${letter.salary_rule.accepted_min} до ${letter.salary_rule.accepted_max}`)}<input name="salary" type="number"></label>` : "";
+    const qs = letter.questions.map((q) => `<label>${esc(q.text)}<textarea data-q="${q.id}" rows="2">${esc(q.value)}</textarea></label>`).join("");
+    djinniMode(true, cvs + rule + qs);
+    box.querySelector("[name=body]").value = letter.body;
+    box.querySelector(".hint").textContent = T(letter.note);
+    note.textContent = "";
+    box.showModal();
+  } catch (e) { say(e.message); }
+  button.disabled = false;
+}
 async function openMail(kind, ref, button) {
   button.disabled = true;
   say("Пишу черновик, это до минуты…");
   try {
     letter = await api("/api/mail/draft", { kind, ref });
+    djinniMode(false);
     box.querySelector("[name=to]").value = letter.to;
     box.querySelector("[name=subject]").value = letter.subject;
     box.querySelector("[name=body]").value = letter.body;
@@ -333,6 +370,15 @@ box.querySelector("[data-close]").addEventListener("click", () => box.close());
 box.querySelector("[data-send]").addEventListener("click", async (e) => {
   const v = (n) => box.querySelector(`[name=${n}]`);
   e.target.disabled = true;
+  if (letter.kind === "djinni") {
+    try {
+      await api("/api/djinni/apply", { job_id: letter.job_id, body: v("body").value, cv_id: v("cv_id")?.value, salary: v("salary")?.value,
+        question_count: letter.questions.length, answers: [...box.querySelectorAll("[data-q]")].map((t) => ({ id: t.dataset.q, value: t.value })) });
+      box.close(); say("Отклик отправлен."); await load("keep");
+    } catch (err) { box.querySelector(".hint").textContent = T(err.message); }
+    e.target.disabled = false;
+    return;
+  }
   try {
     await api("/api/mail/send", { ...letter, to: v("to").value, subject: v("subject").value, body: v("body").value, attach_cv: v("cv").checked });
     box.close(); say("Письмо отправлено."); await load("keep");
@@ -419,6 +465,9 @@ document.addEventListener("click", (e) => {
   else if (d.do === "preview") showPreview(b);
   else if (d.do === "stop") act(() => api("/api/stop", {}));
   else if (d.do === "sample_done") act(() => api("/api/sample_done", {}), "Спасибо, следующая проверка через неделю.");
+  else if (d.djinniJob) openDjinni(d.djinniJob, b);
+  else if (d.mcp) act(() => api("/api/mcp", { server: d.mcp, action: d.action }), d.action === "connect" ? "Открываю страницу площадки в браузере: разреши доступ." : "Отключил.");
+  else if (d.account) act(() => api("/api/account", { site: d.account, action: d.action }), d.action === "connect" ? "Открываю окно. Войди сам и закрой его." : "Выхожу.");
   else if (d.mail) openMail(d.mail, d.ref, b);
   else if (d.reply) act(() => api("/api/reply_done", { message_id: d.reply }), "Убрал из напоминаний.");
   else if (d.site) window.open(d.site, "_blank", "noopener");
@@ -426,7 +475,7 @@ document.addEventListener("click", (e) => {
     b.disabled = true;
     picked.delete(+d.job);
     if (d.act === "skip") return act(async () => { await api(`/api/job/${d.job}/skip`, {}); say("Убрал из очереди.", d.job); });
-    act(() => api(`/api/job/${d.job}/${d.act}`, {}), { open: "Открываю окно и заполняю форму. Проверь и нажми отправку в нём.", send: "Отправляю. Итог будет в разделе «Сегодня».", misfilter: "Вернул в очередь.", unskip: "Вернул.", take: "Окно твоё. Закончи анкету и нажми отправку, я увижу." }[d.act]);
+    act(() => api(`/api/job/${d.job}/${d.act}`, {}), { open: "Открываю окно и заполняю форму. Проверь и нажми отправку в нём.", send: "Отправляю. Итог будет в разделе «Сегодня».", misfilter: "Вернул в очередь.", browse: "Открываю в окне программы. Дальше ты; закончишь, закрой окно.", unskip: "Вернул.", take: "Окно твоё. Закончи анкету и нажми отправку, я увижу." }[d.act]);
   } else if (d.bulk) {
     const jobs = data.items.filter((i) => i.kind === "job" && picked.has(i.id) && (d.bulk === "skip" || i.action === "send")).map((i) => i.id);
     if (d.bulk === "skip" && !confirm(T(`Убрать из очереди: ${jobs.length}?`))) return;

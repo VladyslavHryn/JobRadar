@@ -12,7 +12,7 @@ from jobradar import db, filter as filters, telegram as notify
 from jobradar.config import load_env, load_profile, load_settings
 from jobradar.filter import scoring
 from jobradar.sources import fetch_all, registry, uafriendly
-from jobradar.util import STOP, norm_company, now_iso
+from jobradar.util import check_public_url, STOP, norm_company, now_iso
 
 log = logging.getLogger("jobradar")
 
@@ -168,8 +168,37 @@ def find_forms(progress=None, links: list[str] | None = None) -> dict:
             res[name] = fn()
         except Exception as e:
             log.warning("%s: %s", name, e)
+    try:
+        res["himalayas"] = himalayas_forms()
+    except Exception as e:
+        log.warning("himalayas: %s", e)
     res["no_form"] = settle_forms()
     return res
+
+
+def himalayas_forms(limit: int = 20) -> int:
+    """Вход на Himalayas выполнен: заменить их страницу прямой ссылкой на анкету работодателя."""
+    from jobradar import mcp
+    from jobradar.sources.manual import detect_ats
+    if not mcp.connected("himalayas"):
+        return 0
+    with db.db() as con:
+        rows = [dict(r) for r in con.execute("SELECT id, url, apply_url, status FROM jobs WHERE status IN ('queued','no_form','link_only') "
+                                             "AND apply_url LIKE '%himalayas.app%' ORDER BY id DESC LIMIT ?", (limit,))]
+    found = 0
+    for r in rows:
+        if STOP.is_set():
+            break
+        link = mcp.himalayas_apply_url(r["apply_url"])
+        if not link:
+            continue
+        check_public_url(link)
+        with db.db() as con:
+            con.execute("UPDATE jobs SET apply_url=?, ats=?, updated_at=? WHERE id=?", (link, detect_ats(link), now_iso(), r["id"]))
+            if r["status"] != "queued":
+                db.set_job_status(con, r["id"], "queued", "нашлась форма работодателя")
+        found += 1
+    return found
 
 
 def settle_forms() -> int:
@@ -177,7 +206,10 @@ def settle_forms() -> int:
     n = 0
     with db.db() as con:
         for r in con.execute("SELECT id, ats, url, apply_url, status, status_reason FROM jobs WHERE status IN ('queued','link_only')").fetchall():
-            if r["ats"] in ACCOUNT_ATS:
+            if r["ats"] == "djinni":  # отклик на Djinni отправляет только человек: письмо и ответы он видит заранее
+                if r["status"] == "queued":
+                    db.set_job_status(con, r["id"], "link_only", "Djinni: проверь письмо и отправь")
+            elif r["ats"] in ACCOUNT_ATS:
                 if r["status"] == "queued":
                     db.set_job_status(con, r["id"], "link_only", "нужен аккаунт на сайте работодателя")
             elif r["ats"] in MANUAL_ATS:

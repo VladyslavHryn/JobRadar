@@ -88,6 +88,13 @@ On the first start the main screen asks which jobs you want; you can change it a
 
 Your main CV is uploaded as `dev.pdf`, whatever your profession. Outside IT expect far fewer matches: the sources are international company career pages and remote job boards, not Ukrainian job sites.
 
+## Djinni and Himalayas (optional)
+
+In **Profile → Official platform access** connect Djinni and Himalayas: their own page opens and you grant access, the app never sees your password.
+
+- **Djinni:** jobs are searched through Djinni's official MCP server. The app drafts the letter and screening answers; you read them and press Send.
+- **Himalayas:** direct links to employers' application forms.
+
 ## Gmail (optional)
 
 Lets the app see employers' replies and help you answer.
@@ -112,6 +119,7 @@ Never share the token or the `.env` file.
 
 - **Today:** one button does everything.
 - **My queue:** employers' questions, captchas, email codes. Each question is answered once.
+- **Sites with your account** (LinkedIn, Indeed, Djinni, DOU, Work.ua, robota.ua, Himalayas, Wellfound): sign in once in the app window from **Profile**; the app never sees your password and clicks nothing on those sites by itself.
 - **Applications** and **Statistics:** what was sent and who replied.
 
 ## Please note
