@@ -23,19 +23,24 @@ Finds remote junior IT jobs open to people in Ukraine and sends applications in 
 
 - Windows 10 or 11.
 - [Python](https://www.python.org/downloads/) 3.12 or newer (tick **Add python.exe to PATH** during setup).
-- Your own ChatGPT account and [Node.js](https://nodejs.org/) for Codex CLI. Without AI nothing is sent automatically.
+- One AI of your choice: ChatGPT, Claude or Gemini (see below). Without AI nothing is sent automatically.
 - Your CV in English as a PDF.
 
 ## Installation
 
 1. Press **Code → Download ZIP** on this page and unpack it into a normal folder.
 2. Double-click `install.bat` and wait until it finishes. A **JobRadar** shortcut appears on the desktop.
-3. Connect the AI, in Command Prompt:
+3. Connect one AI, then choose it in **Profile → AI**:
 
-   ```
-   npm install -g @openai/codex
-   codex login
-   ```
+   - **ChatGPT:** install [Node.js](https://nodejs.org/), then in Command Prompt:
+
+     ```
+     npm install -g @openai/codex
+     codex login
+     ```
+
+   - **Claude:** sign in to [Claude Code](https://claude.com/claude-code) with `/login`, or put `ANTHROPIC_API_KEY=your_key` into `.env`.
+   - **Gemini:** get a key at [Google AI Studio](https://aistudio.google.com/apikey) and put `GEMINI_API_KEY=your_key` into `.env`.
 
 4. Open **JobRadar**. Keep the black window open: it is the app. Choose the language at the top right.
 

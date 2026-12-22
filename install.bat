@@ -10,7 +10,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-%PY% -m pip install --upgrade requests pyyaml playwright pypdf openpyxl tzdata
+%PY% -m pip install --upgrade requests pyyaml playwright pypdf openpyxl tzdata anthropic
 if errorlevel 1 goto fail
 %PY% -m playwright install chromium
 if errorlevel 1 goto fail

@@ -34,7 +34,8 @@ DEFAULT_SETTINGS = {
     "max_age_days": 30,
     "background_search": True,  # пока панель открыта, понемногу обходить реестр компаний (ничего не отправляет)
     "relaxed_location": True,  # remote в одной стране Европы: в ленту со штрафом −15
-    "ai_provider": "codex",  # codex = аккаунт ChatGPT через Codex CLI; claude = API-ключ или Claude Code
+    "ai_provider": "codex",  # codex = аккаунт ChatGPT через Codex CLI; claude = API-ключ или Claude Code; gemini = ключ GEMINI_API_KEY
+    "gemini_model": "gemini-flash-latest",  # псевдоним Google на свежую Flash-модель
     "codex_model": "",  # пусто = модель Codex по умолчанию для аккаунта ChatGPT
     "codex_effort": "medium",
     "claude_model": "claude-sonnet-5-5",

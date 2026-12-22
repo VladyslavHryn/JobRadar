@@ -14,7 +14,7 @@ from jobradar.i18n import ai_reasons
 from jobradar.outbox import apply_email, can_send
 from jobradar.profile import answers_bank
 
-SETTINGS_UI = ("background_search", "tailor_cv", "telegram_enabled", "windows_toast", "autoapply_after_search", "daily_limit", "headless", "lang")
+SETTINGS_UI = ("background_search", "tailor_cv", "telegram_enabled", "windows_toast", "autoapply_after_search", "daily_limit", "headless", "lang", "ai_provider")
 CODE_REASON = "нужен код из письма"
 
 
@@ -234,8 +234,9 @@ def setup_missing(p: dict) -> list[str]:
         miss.append("факты обо мне")
     if not (CV_DIR / "dev.pdf").exists():
         miss.append("резюме dev.pdf")
-    if load_settings()["ai_provider"] == "codex" and not answerer.codex_cli():
-        miss.append("ИИ (Codex CLI)")
+    provider = load_settings()["ai_provider"]
+    if not answerer.ai_status().get(provider):
+        miss.append({"codex": "ИИ (Codex CLI)", "claude": "ИИ (Claude)", "gemini": "ИИ (ключ Gemini)"}.get(provider, "ИИ"))
     return miss
 
 
@@ -243,7 +244,8 @@ def profile() -> dict:
     """«Профиль»: данные для анкет, ответы, резюме, подключения."""
     from jobradar import mail, telegram
     s = load_settings()
-    return {"profile": load_profile(), "facts": load_facts(), "settings": {k: s[k] for k in SETTINGS_UI},
+    from jobradar.profile import answerer
+    return {"ai": answerer.ai_status(), "profile": load_profile(), "facts": load_facts(), "settings": {k: s[k] for k in SETTINGS_UI},
             "answers": [{"key": e["key"], "question": e.get("question") or e["key"], "answer": e["answer"],
                          "legal": e.get("kind") == "legal" or e["key"] in answers_bank.LEGAL_KEYS, "auto_ok": bool(e.get("auto_ok"))} for e in answers_bank.load()],
             "cv": sorted(f.name for f in CV_DIR.glob("*.pdf")),

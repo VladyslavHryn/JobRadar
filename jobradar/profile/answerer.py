@@ -398,7 +398,7 @@ _ENV_KEEP = {
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
 }
 _ENV_CLI_EXTRA = {"codex": {"CODEX_HOME"}, "claude": {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"}}
-_ENV_DENY = ("ANTHROPIC_", "JOOBLE_", "CAREERJET_", "SCRAPEBADGER_", "TELEGRAM_", "ADZUNA_", "OPENAI_")
+_ENV_DENY = ("ANTHROPIC_", "GEMINI_", "GOOGLE_", "JOOBLE_", "CAREERJET_", "SCRAPEBADGER_", "TELEGRAM_", "ADZUNA_", "OPENAI_")
 
 
 def safe_env(cli: str = "codex") -> dict:
@@ -605,17 +605,60 @@ def _call_codex(system: str, user: str, schema: dict, s: dict) -> dict:
         raise ClaudeUnavailable("Codex вернул ответ не по схеме")
 
 
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
+
+
+def _call_gemini(system: str, user: str, schema: dict, s: dict) -> dict:
+    """Ответ через Gemini API (ключ GEMINI_API_KEY из .env)."""
+    import urllib.error
+    import urllib.request
+    load_env()
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise ClaudeUnavailable("нет GEMINI_API_KEY в файле .env")
+
+    def ask(fmt: dict) -> dict:
+        body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": user}]}], "generationConfig": fmt}
+        req = urllib.request.Request(GEMINI_URL.format(s.get("gemini_model") or "gemini-flash-latest"), data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json", "x-goog-api-key": key})  # ключ в заголовке, не в адресе
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return json.loads(r.read())
+    try:
+        try:
+            d = ask({"responseMimeType": "application/json", "responseJsonSchema": schema})
+        except urllib.error.HTTPError as e:
+            if e.code != 400:
+                raise
+            d = ask({"responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}})  # новая форма того же поля
+        parts = d["candidates"][0]["content"]["parts"]
+        return json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))
+    except urllib.error.HTTPError as e:
+        why = {400: "запрос или ключ не приняты", 401: "ключ не подошёл", 403: "ключ не подошёл", 429: "лимит исчерпан, вопросы ждут тебя"}.get(e.code, str(e.code))
+        raise ClaudeUnavailable(f"Gemini: {why}")
+    except (OSError, KeyError, IndexError, ValueError) as e:
+        raise ClaudeUnavailable(f"Gemini не дал ответа: {type(e).__name__}")
+
+
+def ai_status() -> dict:
+    """Что из трёх ИИ подключено на этом компьютере."""
+    load_env()
+    return {"codex": bool(codex_cli()), "claude": bool(os.environ.get("ANTHROPIC_API_KEY") or claude_cli()),
+            "gemini": bool(os.environ.get("GEMINI_API_KEY"))}
+
+
 def _call_json(system: str, user: str, schema: dict, max_tokens: int = 4000) -> dict:
-    import anthropic
     from jobradar.i18n import localize_prompt
     system = localize_prompt(system)
     s = load_settings()
     provider = s.get("ai_provider", "codex")
     if provider == "codex":
         return _call_codex(system, user, schema, s)
+    if provider == "gemini":
+        return _call_gemini(system, user, schema, s)
     try:
+        import anthropic  # нужна только для работы по API-ключу
         c = client()
-    except ClaudeUnavailable:
+    except (ImportError, ClaudeUnavailable):
         return _call_cli(system, user, schema, s)  # ключа нет: через подписку Claude
     kw = dict(model=s["claude_model"], max_tokens=max_tokens, system=system,
               messages=[{"role": "user", "content": user}],

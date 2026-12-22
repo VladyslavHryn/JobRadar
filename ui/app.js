@@ -57,7 +57,10 @@ function radar(d, busy) {
     return `<i class="dot ${cls}" style="left:${50 + r * Math.cos(a)}%;top:${50 + r * Math.sin(a)}%" title="${esc(e.company)}: ${esc(e.title)}"></i>`; }).join("");
   return `<div class="radar ${busy ? "on" : ""}" aria-hidden="true"><b></b>${dots}</div>`;
 }
-function columns(days, label) {
+function columns(all, label) {
+  // пустые дни в начале (когда программой ещё не пользовались) не показываем
+  const from = all.findIndex((x) => x.n), days = from < 0 ? [] : all.slice(from);
+  if (!days.length) return `<p class="dim">Пока нечего показывать: откликов нет.</p>`;
   const max = Math.max(1, ...days.map((x) => x.n));
   return `<figure class="cols" role="img" aria-label="${esc(label)}: ${days.map((x) => `${day(x.d)} ${x.n}`).join(", ")}">
     ${days.map((x, i) => `<div title="${day(x.d)}: ${x.n}"><span>${x.n || ""}</span><i style="height:${(x.n / max) * 100}%"></i><small>${i % Math.ceil(days.length / 7) === (days.length - 1) % Math.ceil(days.length / 7) ? day(x.d) : ""}</small></div>`).join("")}</figure>`;
@@ -212,6 +215,9 @@ const GROUPS = [
   ["Условия", [["salary.full_time_usd_month", "Минимум в месяц, USD"], ["salary.part_time_usd_month", "Минимум за неполный день, USD"], ["salary.hourly_usd", "Минимум в час, USD"],
     ["availability.start", "Когда можешь начать"], ["availability.notice_period", "Сколько отрабатывать"], ["work.work_authorization", "Право на работу", 1], ["work.military_status", "Воинский учёт", 1]]],
 ];
+const AIS = [["codex", "ChatGPT (Codex CLI)", "Поставь Node.js, выполни npm install -g @openai/codex и codex login."],
+  ["claude", "Claude", "Войди в Claude Code (команда /login) или впиши ANTHROPIC_API_KEY в файл .env рядом с программой."],
+  ["gemini", "Gemini", "Получи ключ на aistudio.google.com и впиши GEMINI_API_KEY в файл .env рядом с программой."]];
 const get = (o, k) => k.split(".").reduce((x, y) => x?.[y], o);
 function profile(d) {
   const p = d.profile, g = d.gmail, tg = d.telegram, s = d.settings;
@@ -233,6 +239,9 @@ function profile(d) {
     <h2>Готовые ответы</h2>
     ${open.length ? `<details open><summary>Без ответа: ${open.length}</summary><ul class="list">${open.map(ans).join("")}</ul></details>` : ""}
     <details><summary>С ответом: ${have.length}</summary><ul class="list">${have.map(ans).join("")}</ul></details>
+    <h2>ИИ</h2><p class="dim">Отбирает вакансии и пишет ответы. Выбери, что у тебя есть.</p>
+    <div class="row"><select data-choice="ai_provider" aria-label="ИИ">${AIS.map(([k, name]) => `<option value="${k}" ${s.ai_provider === k ? "selected" : ""}>${name}</option>`).join("")}</select></div>
+    ${d.ai?.[s.ai_provider] ? `<p class="good">Подключён.</p>` : `<p class="bad">Не подключён. ${(AIS.find(([k]) => k === s.ai_provider) || AIS[0])[2]}</p>`}
     <h2>Gmail</h2>
     ${g.connected ? (g.send ? `<p class="good">Подключён: читает почту, письма отправляет только по твоей кнопке.</p>` : `<p class="dim">Подключён на чтение. Чтобы отвечать из панели, дай ещё право на отправку.</p><button class="main" data-gmail="connect">Разрешить отправку</button>`) : g.client ? `<p class="dim">Осталось дать согласие в браузере, только на чтение.</p><button class="main" data-gmail="connect">Подключить Gmail</button>`
       : `<p class="dim">Нужен файл доступа. В ${out("https://console.cloud.google.com/apis/library/gmail.googleapis.com", "Google Cloud")} включи Gmail API, затем в ${out("https://console.cloud.google.com/apis/credentials", "Credentials")} создай OAuth client типа Desktop app и скачай JSON.</p><input type="file" id="gclient" accept="application/json" aria-label="Файл доступа Gmail">`}
@@ -374,7 +383,8 @@ document.addEventListener("change", async (e) => {
     if (d.pick === "all") ids.forEach((i) => (t.checked ? picked.add(i) : picked.delete(i)));
     else t.checked ? picked.add(+d.pick) : picked.delete(+d.pick);
     draw("keep");
-  } else if (d.setting) act(() => api("/api/settings", { [d.setting]: t.checked }), "Сохранено.");
+  } else if (d.choice) { t.blur(); act(() => api("/api/settings", { [d.choice]: t.value }), "Сохранено."); }
+  else if (d.setting) act(() => api("/api/settings", { [d.setting]: t.checked }), "Сохранено.");
   else if (d.outcome) act(() => api("/api/application/" + d.outcome, { outcome: t.value }), "Сохранено.");
   else if (t.id === "outcome") { filter.outcome = t.value; document.getElementById("rows").innerHTML = sentRows(data); }
   else if (t.id === "cv" && t.files[0]) { const f = t.files[0]; act(async () => api("/api/cv", { name: f.name, data: await toBase64(f) }), "Резюме загружено."); }

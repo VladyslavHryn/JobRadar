@@ -430,6 +430,14 @@ JobRadar: нужен код из письма|JobRadar: потрібен код 
 Убрал из очереди.|Прибрав із черги.|Removed from the queue.
 Вернул.|Повернув.|Restored.
 отменить уже нельзя: вставь ссылку в «Нашёл вакансию сам»|скасувати вже не можна: встав посилання в «Знайшов вакансію сам»|too late to undo: paste the link into "Found a job yourself"
+Отбирает вакансии и пишет ответы. Выбери, что у тебя есть.|Відбирає вакансії та пише відповіді. Обери, що в тебе є.|Screens jobs and writes answers. Pick what you have.
+Подключён.|Підключено.|Connected.
+Не подключён. {}|Не підключено. {}|Not connected. {}
+Поставь Node.js, выполни npm install -g @openai/codex и codex login.|Встанови Node.js, виконай npm install -g @openai/codex і codex login.|Install Node.js, run npm install -g @openai/codex and codex login.
+Войди в Claude Code (команда /login) или впиши ANTHROPIC_API_KEY в файл .env рядом с программой.|Увійди в Claude Code (команда /login) або впиши ANTHROPIC_API_KEY у файл .env поруч із програмою.|Sign in to Claude Code (/login) or put ANTHROPIC_API_KEY into the .env file next to the app.
+Получи ключ на aistudio.google.com и впиши GEMINI_API_KEY в файл .env рядом с программой.|Отримай ключ на aistudio.google.com і впиши GEMINI_API_KEY у файл .env поруч із програмою.|Get a key at aistudio.google.com and put GEMINI_API_KEY into the .env file next to the app.
+ИИ (Claude)|ШІ (Claude)|AI (Claude)
+ИИ (ключ Gemini)|ШІ (ключ Gemini)|AI (Gemini key)
 `;
 
 const EXACT = new Map(), PATTERNS = [];

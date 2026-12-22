@@ -23,19 +23,24 @@
 
 - Windows 10 або 11.
 - [Python](https://www.python.org/downloads/) 3.12 або новіший (під час встановлення познач **Add python.exe to PATH**).
-- Свій акаунт ChatGPT і [Node.js](https://nodejs.org/) для Codex CLI. Без ШІ програма нічого не надішле сама.
+- Один ШІ на вибір: ChatGPT, Claude або Gemini (див. нижче). Без ШІ програма нічого не надішле сама.
 - Резюме англійською у PDF.
 
 ## Встановлення
 
 1. Натисни **Code → Download ZIP** на цій сторінці й розпакуй архів у звичайну папку.
 2. Двічі натисни `install.bat` і дочекайся завершення. На робочому столі з’явиться ярлик **JobRadar**.
-3. Підключи ШІ, у «Командному рядку»:
+3. Підключи один ШІ й вибери його в **Профіль → ШІ**:
 
-   ```
-   npm install -g @openai/codex
-   codex login
-   ```
+   - **ChatGPT:** встанови [Node.js](https://nodejs.org/), потім у «Командному рядку»:
+
+     ```
+     npm install -g @openai/codex
+     codex login
+     ```
+
+   - **Claude:** увійди в [Claude Code](https://claude.com/claude-code) командою `/login` або додай `ANTHROPIC_API_KEY=твій_ключ` у `.env`.
+   - **Gemini:** отримай ключ у [Google AI Studio](https://aistudio.google.com/apikey) і додай `GEMINI_API_KEY=твій_ключ` у `.env`.
 
 4. Відкрий **JobRadar**. Чорне вікно не закривай: це і є програма. Мова перемикається вгорі праворуч.
 
