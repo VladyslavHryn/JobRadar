@@ -334,7 +334,7 @@ function profile(d) {
     <div class="row"><select data-choice="ai_provider" aria-label="ИИ">${AIS.map(([k, name]) => `<option value="${k}" ${s.ai_provider === k ? "selected" : ""}>${name}</option>`).join("")}</select></div>
     ${d.ai?.[s.ai_provider] ? `<p class="good">Подключён.</p>` : `<p class="bad">Не подключён. ${(AIS.find(([k]) => k === s.ai_provider) || AIS[0])[2]}</p>`}
     <h2>Официальный доступ площадок</h2><p class="dim">Откроется страница площадки, ты разрешаешь доступ сам. Пароль программа не видит. С Himalayas берёт прямые ссылки на анкеты работодателей.</p>
-    <ul class="list">${[["djinni", "Djinni"], ["himalayas", "Himalayas"]].map(([k, n]) => `<li><div class="what"><b>${n}</b><div class="dim">${d.mcp?.[k] ? "Подключён" : "Не подключён"}</div></div>
+    <ul class="list">${[["djinni", "Djinni"], ["himalayas", "Himalayas"]].map(([k, n]) => `<li><div class="what"><b>${n}</b><div class="${d.mcp_old?.[k] ? "bad" : "dim"}">${d.mcp_old?.[k] ? "Нужно новое право: отключи и подключи заново" : d.mcp?.[k] ? "Подключён" : "Не подключён"}</div></div>
       <div class="act">${d.mcp?.[k] ? `<button class="link" data-mcp="${k}" data-action="disconnect">Отключить</button>` : `<button class="main" data-mcp="${k}" data-action="connect">Подключить ${n}</button>`}</div></li>`).join("")}</ul>
     <h2>Сайты с аккаунтом</h2><p class="dim">Нажми «Войти», войди сам в открывшемся окне и закрой его. Пароль программа не видит и не хранит. Под аккаунтом она сама ничего не нажимает.</p>
     <ul class="list">${(d.accounts || []).map((a) => `<li><div class="what"><b>${esc(a.name)}</b><div class="dim">${a.at ? "Окно входа открывалось " + day(a.at) : "Не подключён"}</div></div>

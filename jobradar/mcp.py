@@ -109,6 +109,15 @@ def _access_token(server: str) -> str:
     return token["access_token"]
 
 
+def outdated(server: str) -> bool:
+    """Подключали, когда программа просила меньше прав: часть функций не заработает, пока не переподключить."""
+    try:
+        granted = json.loads(token_path(server).read_text(encoding="utf-8")).get("scope")
+    except (OSError, ValueError):
+        return False
+    return bool(granted) and not set(SERVERS[server]["scope"].split()) <= set(str(granted).split())
+
+
 def disconnect(server: str) -> None:
     token_path(server).unlink(missing_ok=True)
 
@@ -182,7 +191,7 @@ def himalayas_job(url: str) -> dict | None:
 def himalayas_apply_url(url: str) -> str:
     """Прямая ссылка на анкету работодателя. Нужен вход: без него или без ссылки в ответе пусто."""
     m = _JOB_URL.match(url or "")
-    if not m or not connected("himalayas"):
+    if not m or not connected("himalayas") or outdated("himalayas"):
         return ""
     text = call("himalayas", "get_apply_link", {"company_slug": m[1], "job_slug": m[2]})
     for link in re.findall(r"https?://[^\s)\]>\"']+", text):

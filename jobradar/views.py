@@ -33,7 +33,7 @@ def links() -> list[dict]:
     out = [{"name": {"codex": "ChatGPT", "claude": "Claude", "gemini": "Gemini"}.get(provider, "ИИ"), "on": bool(answerer.ai_status().get(provider))},
            {"name": "Gmail", "on": mail.TOKEN_PATH.exists(), "note": "" if can_send() or not mail.TOKEN_PATH.exists() else "только чтение"},
            {"name": "Telegram", "on": bool(telegram.configured() and s.get("telegram_enabled"))}]
-    out += [{"name": v["name"], "on": mcp.connected(k)} for k, v in mcp.SERVERS.items()]
+    out += [{"name": v["name"], "on": mcp.connected(k), "note": "переподключи" if mcp.outdated(k) else ""} for k, v in mcp.SERVERS.items()]
     seen = db.kv_get("accounts", {})
     out += [{"name": v[0], "on": True, "note": "вход в окне"} for k, v in accounts.SITES.items() if k in seen and k not in mcp.SERVERS]
     return out
@@ -273,7 +273,7 @@ def profile() -> dict:
     from jobradar import mail, telegram
     s = load_settings()
     from jobradar.profile import answerer
-    return {"mcp": {k: mcp.connected(k) for k in mcp.SERVERS}, "accounts": accounts.state(), "ai": answerer.ai_status(), "profile": load_profile(), "facts": load_facts(), "settings": {k: s[k] for k in SETTINGS_UI},
+    return {"mcp": {k: mcp.connected(k) for k in mcp.SERVERS}, "mcp_old": {k: mcp.outdated(k) for k in mcp.SERVERS}, "accounts": accounts.state(), "ai": answerer.ai_status(), "profile": load_profile(), "facts": load_facts(), "settings": {k: s[k] for k in SETTINGS_UI},
             "answers": [{"key": e["key"], "question": e.get("question") or e["key"], "answer": e["answer"],
                          "legal": e.get("kind") == "legal" or e["key"] in answers_bank.LEGAL_KEYS, "auto_ok": bool(e.get("auto_ok"))} for e in answers_bank.load()],
             "cv": sorted(f.name for f in CV_DIR.glob("*.pdf")),

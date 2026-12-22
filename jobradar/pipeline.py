@@ -180,8 +180,8 @@ def himalayas_forms(limit: int = 20) -> int:
     """Вход на Himalayas выполнен: заменить их страницу прямой ссылкой на анкету работодателя."""
     from jobradar import mcp
     from jobradar.sources.manual import detect_ats
-    if not mcp.connected("himalayas"):
-        return 0
+    if not mcp.connected("himalayas") or mcp.outdated("himalayas"):
+        return 0  # без права на ссылки не дёргаем сервер: в панели написано «переподключи»
     with db.db() as con:
         rows = [dict(r) for r in con.execute("SELECT id, url, apply_url, status FROM jobs WHERE status IN ('queued','no_form','link_only') "
                                              "AND apply_url LIKE '%himalayas.app%' ORDER BY id DESC LIMIT ?", (limit,))]

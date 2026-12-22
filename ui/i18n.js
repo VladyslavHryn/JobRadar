@@ -545,6 +545,8 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 Откликнуться на всё: {}|Відгукнутися на все: {}|Apply to all: {}
 Очередь Djinni пройдена.|Чергу Djinni пройдено.|Djinni queue done.
 Пропустить|Пропустити|Skip
+переподключи|перепідключи|reconnect
+Нужно новое право: отключи и подключи заново|Потрібне нове право: відключи й підключи заново|A new permission is needed: disconnect and connect again
 `;
 
 const EXACT = new Map(), PATTERNS = [];
