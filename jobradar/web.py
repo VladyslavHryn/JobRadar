@@ -189,6 +189,21 @@ def revive(url: str) -> dict | None:
     return {**out, "message": "Вернул в очередь, уйдёт в следующий запуск."}
 
 
+def djinni_answer(q: dict, job: dict) -> str:
+    """Подсказка к вопросу Djinni в том виде, в каком он его принимает: да/нет это "1"/"0".
+    Числа (обычно «сколько лет опыта») не подсказываем: ИИ округляет несколько месяцев до года."""
+    from jobradar.profile import answerer
+    if q["type"] == "numeric":
+        return ""
+    yes_no = q["type"] == "boolean"
+    try:
+        a = answerer.answer_field(q["text"], "radio" if yes_no else "text", ["Yes", "No"] if yes_no else None, job)
+    except Exception:
+        return ""
+    value = "" if a.get("needs_human") else str(a.get("value") or "")
+    return {"yes": "1", "no": "0"}.get(value.strip().lower(), "") if yes_no else value
+
+
 def djinni_letter(jid: int) -> dict:
     """Черновик отклика на Djinni: письмо и подсказки к вопросам из фактов о человеке. Ничего не отправляет."""
     from jobradar import mcp, outbox
@@ -205,11 +220,7 @@ def djinni_letter(jid: int) -> dict:
         raise ValueError("на эту вакансию ты уже откликался на Djinni")
     letter = outbox._write("apply", job)
     for q in form["questions"]:
-        try:
-            a = answerer.answer_field(q["text"], "text", None, job)
-            q["value"] = "" if a.get("needs_human") else str(a.get("value") or "")
-        except Exception:
-            q["value"] = ""
+        q["value"] = djinni_answer(q, job)
     note = "; ".join(form["blockers"]) or letter.get("note") or "Прочитай перед отправкой: отклик уйдёт рекрутеру от твоего имени."
     return {"kind": "djinni", "job_id": jid, "body": letter.get("body", ""), "note": note, **form}
 
@@ -472,6 +483,8 @@ class H(BaseHTTPRequestHandler):
             if "show_browser" in b:
                 b["headless"] = not b.pop("show_browser")
             save_settings({k: v for k, v in b.items() if k in views.SETTINGS_UI})
+            if "per_company_total" in b:
+                pipeline.settle_forms()
             if "filters" in b:  # правила поменялись: перепроверить отсеянное за две недели, прошедшее уйдёт на проверку ИИ
                 from jobradar.filter import prefs
                 prefs.reset()

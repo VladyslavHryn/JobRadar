@@ -555,6 +555,8 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 Автопилот: без подтверждений, ИИ сам отвечает на вопросы и отправляет|Автопілот: без підтверджень, ШІ сам відповідає на питання і надсилає|Autopilot: no confirmations, AI answers the questions and sends
 отклик на DOU под твоим аккаунтом|відгук на DOU під твоїм акаунтом|apply on DOU with your account
 Открыть форму:|Відкрити форму:|Open the form:
+Откликов в одну компанию, не больше (0: без лимита)|Відгуків в одну компанію, не більше (0: без ліміту)|Applications per company, at most (0: no limit)
+в эту компанию уже хватит откликов|у цю компанію вже досить відгуків|enough applications to this company
 `;
 
 const EXACT = new Map(), PATTERNS = [];

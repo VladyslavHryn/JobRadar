@@ -102,7 +102,7 @@ function today(d) {
     ${t.fast && !d.windows.length ? `<p>Открыто окно браузера: ${esc(t.fast.replace(/ #\d+$/, ""))}. Закончи в нём.</p>` : ""}
     ${!busy && l?.problems?.length ? `<p class="bad">${l.problems.map(esc).join("<br>")}</p>` : ""}
     ${d.pulse ? "" : `<p class="card">Чтобы заработали графики, перезапусти JobRadar.</p>`}
-    ${d.filters_done === false ? `<section class="card accent"><h2>Какие вакансии искать</h2>${filtersForm(d.filters, d.blocked, d.max_age)}</section>` : ""}
+    ${d.filters_done === false ? `<section class="card accent"><h2>Какие вакансии искать</h2>${filtersForm(d.filters, d.blocked, d.max_age, d.per_company)}</section>` : ""}
     <div class="tiles">
       ${tile("Сегодня", d.sent_today, "откликов ушло", "#sent")}
       ${tile("Всего", num(u.total), "откликов", "#stats")}
@@ -142,7 +142,7 @@ function readFilters(f) {
   return { roles: fd.getAll("roles"), level: fd.get("level") || "open", custom: fd.get("custom"), exclude: fd.get("exclude"), cities: fd.get("cities"), office: false, c1: false,
     off: RULES.map(([k]) => k).filter((k) => !fd.has("rule_" + k)), rules, wishes: String(fd.get("wishes") || "").trim(), soft_ai: fd.has("soft_ai") };
 }
-function filtersForm(f = {}, blocked = [], maxAge = 30) {
+function filtersForm(f = {}, blocked = [], maxAge = 30, perCompany) {
   const box = (type, name, value, on, text) => `<label class="check"><input type="${type}" name="${name}" value="${value}" ${on ? "checked" : ""}>${text}</label>`;
   const roles = (list) => list.map(([k, v]) => box("checkbox", "roles", k, f.roles?.includes(k), v)).join("");
   const text = (name, value, label, hint) => `<label class="block">${label}<input name="${name}" value="${esc(value)}" placeholder="${hint}"></label>`;
@@ -159,6 +159,7 @@ function filtersForm(f = {}, blocked = [], maxAge = 30) {
     <fieldset class="col"><legend>ИИ</legend>${box("checkbox", "soft_ai", "1", f.soft_ai, "Отбирать мягче: если сомневается, откликаться")}</fieldset>
     ${text("exclude", f.exclude, "Слова, с которыми вакансию не брать, через запятую", "call center, night shift, casino")}
     ${text("blocked", (blocked || []).join(", "), "Компании, куда не отправлять, через запятую", "")}
+    <label class="block">Откликов в одну компанию, не больше (0: без лимита)<input name="per_company" type="number" min="0" max="50" value="${esc(perCompany ?? 3)}"></label>
     <label class="block">Не старше, дней<input name="max_age" type="number" min="1" max="120" value="${esc(maxAge)}"></label>
     <p class="preview" role="status">${preview}</p>
     <div class="row"><button class="main">Сохранить фильтры</button><button type="button" data-do="preview">Посмотреть, что изменится</button></div></form>`;
@@ -333,7 +334,7 @@ function profile(d) {
     <h2>Готовые ответы</h2>
     ${open.length ? `<details open><summary>Без ответа: ${open.length}</summary><ul class="list">${open.map(ans).join("")}</ul></details>` : ""}
     <details><summary>С ответом: ${have.length}</summary><ul class="list">${have.map(ans).join("")}</ul></details>
-    <h2>Фильтры</h2>${filtersForm(s.filters, s.blocked_companies, s.max_age_days)}
+    <h2>Фильтры</h2>${filtersForm(s.filters, s.blocked_companies, s.max_age_days, s.per_company_total)}
     <h2>ИИ</h2><p class="dim">Отбирает вакансии и пишет ответы. Выбери, что у тебя есть.</p>
     <div class="row"><select data-choice="ai_provider" aria-label="ИИ">${AIS.map(([k, name]) => `<option value="${k}" ${s.ai_provider === k ? "selected" : ""}>${name}</option>`).join("")}</select></div>
     ${d.ai?.[s.ai_provider] ? `<p class="good">Подключён.</p>` : `<p class="bad">Не подключён. ${(AIS.find(([k]) => k === s.ai_provider) || AIS[0])[2]}</p>`}
@@ -374,7 +375,10 @@ async function openDjinni(jobId, button = {}) {
     delete drafts[+jobId];
     const cvs = letter.cvs.length ? `<label>Резюме на Djinni<select name="cv_id">${letter.cvs.map((c) => `<option value="${c.id}" ${c.default ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : "";
     const rule = letter.salary_rule.must_match ? `<label>${esc(`Зарплата, $ в месяц: от ${letter.salary_rule.accepted_min} до ${letter.salary_rule.accepted_max}`)}<input name="salary" type="number"></label>` : "";
-    const qs = letter.questions.map((q) => `<label>${esc(q.text)}<textarea data-q="${q.id}" rows="2">${esc(q.value)}</textarea></label>`).join("");
+    const field = (q) => q.type === "boolean" ? `<select data-q="${q.id}"><option value="">Выбери ответ</option>${[["1", "Да"], ["0", "Нет"]].map(([v, n]) => `<option value="${v}" ${q.value === v ? "selected" : ""}>${n}</option>`).join("")}</select>`
+      : q.type === "numeric" ? `<input data-q="${q.id}" type="number" min="0" step="0.1" value="${esc(q.value)}">`
+      : `<textarea data-q="${q.id}" rows="2">${esc(q.value)}</textarea>`;
+    const qs = letter.questions.map((q) => `<label>${esc(q.text)}${field(q)}</label>`).join("");
     djinniMode(true, cvs + rule + qs);
     box.querySelector("[name=body]").value = letter.body;
     box.querySelector(".hint").textContent = T(letter.note);
@@ -573,6 +577,7 @@ document.addEventListener("submit", (e) => {
     const fd = new FormData(f);
     preview = "";
     done(() => api("/api/settings", { filters: readFilters(f),
+      per_company_total: Math.min(50, Math.max(0, Math.trunc(Number(fd.get("per_company") ?? 3)) || 0)),
       max_age_days: Math.min(120, Math.max(1, Number(fd.get("max_age")) || 30)),
       blocked_companies: String(fd.get("blocked") || "").split(",").map((x) => x.trim()).filter(Boolean), filters_done: true }), "Фильтры сохранены. Отсеянное за две недели перепроверяю.");
   } else if (f.dataset.form === "add") done(async () => { const r = await api("/api/add_url", v); f.reset(); return r; }, (r) => r.message || (r.duplicate ? "Эта вакансия уже есть." : `Добавил: ${r.title}, ${r.company}. Уйдёт в следующий запуск.`));

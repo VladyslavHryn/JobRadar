@@ -483,7 +483,7 @@ def company_keys(job) -> list[str]:
     if slug and ats:
         out.append(f"ats:{ats}:{slug}")
     h = _host(_g(job, "apply_url")).split(":")[0]  # без порта; IP и localhost не домен компании
-    if h and "." in h and not re.fullmatch(r"[\d.]+", h) and not any(a in h for a in _AGGREGATORS) and not any(a in h for a in _ATS_HOSTS):
+    if h and "." in h and not re.fullmatch(r"[\d.]+", h) and not any(a in h for a in _AGGREGATORS + _AGG_EXTRA + ("djinni.co",)) and not any(a in h for a in _ATS_HOSTS):
         out.append("host:" + _site_domain(h))
     company = (_g(job, "company") or "").strip()
     nc = norm_company(company)
@@ -572,6 +572,9 @@ def company_limit_reasons(con, company, s: dict | None = None, inflight: int = 0
         return ["компания в чёрном списке"]
     day = s.get("per_company_day", 1)
     week = s.get("per_company_week", 5)
+    total = int((s["per_company_total"] if "per_company_total" in s else load_settings().get("per_company_total", 0)) or 0)
+    if total and sent_to_company(con, company, 36500) + inflight >= total:
+        out.append("лимит откликов в эту компанию")
     if day and sent_to_company(con, company, 1) + inflight >= day:  # 0 = лимит выключен
         out.append("лимит на компанию за день")
     if week and sent_to_company(con, company, 7) + inflight >= week:

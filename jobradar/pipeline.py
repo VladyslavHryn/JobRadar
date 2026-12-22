@@ -203,8 +203,30 @@ def himalayas_forms(limit: int = 20) -> int:
     return found
 
 
+OVER_LIMIT = "в эту компанию уже хватит откликов"
+
+
+def apply_company_limit() -> int:
+    """Убрать из очереди вакансии компаний, куда уже ушло per_company_total откликов. Поднял лимит: они возвращаются."""
+    s = load_settings()
+    total = int(s.get("per_company_total") or 0)
+    n = 0
+    with db.db() as con:
+        rows = con.execute("SELECT * FROM jobs WHERE status IN ('queued','link_only','review','no_form','captcha','manual_only') "
+                           "OR (status='skipped' AND status_reason=?)", (OVER_LIMIT,)).fetchall()
+        for r in rows:
+            over = bool(total) and db.sent_to_company(con, r, 36500) >= total
+            if over and r["status"] != "skipped" and not (r["status_reason"] or "").startswith("добавил ты"):
+                db.set_job_status(con, r["id"], "skipped", OVER_LIMIT)
+                n += 1
+            elif not over and r["status"] == "skipped":
+                db.set_job_status(con, r["id"], "queued", "лимит на компанию позволяет")
+    return n
+
+
 def settle_forms() -> int:
     """Развести одобренные вакансии: есть форма -> очередь; нужен аккаунт или DOU -> к человеку; только агрегатор -> no_form."""
+    apply_company_limit()
     n = 0
     dou = "отклик на DOU под твоим аккаунтом"
     with db.db() as con:

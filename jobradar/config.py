@@ -30,6 +30,7 @@ DEFAULT_SETTINGS = {
     "score_threshold": 0,
     "daily_limit": 25,
     "per_company_week": 5,
+    "per_company_total": 3,  # всего откликов в одну компанию за всё время; 0 = без лимита (настраивается в «Фильтрах»)
     "per_company_day": 1,
     "max_age_days": 30,
     "background_search": True,  # пока панель открыта, понемногу обходить реестр компаний (ничего не отправляет)
