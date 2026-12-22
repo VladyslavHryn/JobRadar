@@ -204,11 +204,16 @@ def himalayas_forms(limit: int = 20) -> int:
 
 
 def settle_forms() -> int:
-    """Развести одобренные вакансии: есть форма -> очередь; нужен аккаунт -> к человеку; только агрегатор -> no_form."""
+    """Развести одобренные вакансии: есть форма -> очередь; нужен аккаунт или DOU -> к человеку; только агрегатор -> no_form."""
     n = 0
+    dou = "отклик на DOU под твоим аккаунтом"
     with db.db() as con:
-        for r in con.execute("SELECT id, ats, url, apply_url, status, status_reason FROM jobs WHERE status IN ('queued','link_only')").fetchall():
-            if r["ats"] == "djinni":  # отклик на Djinni отправляет только человек: письмо и ответы он видит заранее
+        for r in con.execute("SELECT id, ats, source, url, apply_url, status, status_reason FROM jobs "
+                             "WHERE status IN ('queued','link_only') OR (status='no_form' AND source='dou')").fetchall():
+            if r["source"] == "dou" and db.is_aggregator(r["apply_url"] or r["url"]):  # на DOU откликаются там же: это не тупик
+                if r["status"] != "link_only":
+                    db.set_job_status(con, r["id"], "link_only", dou)
+            elif r["ats"] == "djinni":  # отклик на Djinni отправляет только человек: письмо и ответы он видит заранее
                 if r["status"] == "queued":
                     db.set_job_status(con, r["id"], "link_only", "Djinni: проверь письмо и отправь")
             elif r["ats"] in ACCOUNT_ATS:
@@ -612,6 +617,13 @@ def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90) ->
     return res
 
 
+def _going_in_circles(con, job_id: int) -> bool:
+    """Форму уже открывали четыре раза, или два раза подряд она встала на одном и том же: сама она не пройдёт.
+    Без этой проверки вопрос, на который в банке «есть ответ», а форма его не принимает, гонял вакансию по кругу."""
+    rows = [r["blockers"] for r in con.execute("SELECT blockers FROM applications WHERE job_id=? ORDER BY id DESC LIMIT 4", (job_id,))]
+    return len(rows) >= 4 or (len(rows) >= 2 and rows[0] == rows[1] and rows[0] not in (None, "", "[]"))
+
+
 def requeue_answered() -> int:
     """После ответа на вопрос вакансии, у которых не осталось вопросов без ответа, снова идут в отклик."""
     from jobradar.profile.answers_bank import question_queue
@@ -619,7 +631,7 @@ def requeue_answered() -> int:
         blocked = {jid for q in question_queue(con) if not q["done"] for jid in q["job_ids"]}
         n = 0
         for r in con.execute("SELECT id FROM jobs WHERE status='review' AND status_reason LIKE '%нужен ответ%' AND status_reason NOT LIKE '%отправку я не увидел%'").fetchall():
-            if r["id"] not in blocked:
+            if r["id"] not in blocked and not _going_in_circles(con, r["id"]):
                 db.set_job_status(con, r["id"], "queued", "ответ получен, отправлю сам")
                 n += 1
     return n

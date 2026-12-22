@@ -31,7 +31,7 @@ def daily() -> None:
     except (OSError, ValueError, KeyError):
         pass
     from jobradar.pipeline import run
-    print(json.dumps(run(print, apply=bool(load_settings().get("autoapply_after_search"))), ensure_ascii=False, indent=1))
+    print(json.dumps(run(print, apply=bool(load_settings().get("autoapply_after_search") or load_settings().get("autopilot"))), ensure_ascii=False, indent=1))
 
 
 def main() -> None:

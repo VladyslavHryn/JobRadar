@@ -26,7 +26,7 @@ SERVERS = {
                "scope": "candidate:read candidate:profile candidate:apply applications:read applications:write"},
     "himalayas": {"name": "Himalayas", "mcp": "https://mcp.himalayas.app/mcp", "register": "https://mcp.himalayas.app/oauth/register",
                   "authorize": "https://mcp.himalayas.app/authorize", "token": "https://mcp.himalayas.app/oauth/token",
-                  "scope": "read_jobs read_profile write_jobs"},
+                  "scope": "read_jobs read_profile write_jobs", "need": "write_jobs"},
 }
 UA = "JobRadar/1.0"
 
@@ -110,12 +110,13 @@ def _access_token(server: str) -> str:
 
 
 def outdated(server: str) -> bool:
-    """Подключали, когда программа просила меньше прав: часть функций не заработает, пока не переподключить."""
+    """Подключали, когда программа ещё не просила нужное право: часть функций не заработает, пока не переподключить.
+    Сверяем только "need": Djinni выдаёт не всё, что у него просят, и переподключение этого не меняет."""
     try:
         granted = json.loads(token_path(server).read_text(encoding="utf-8")).get("scope")
     except (OSError, ValueError):
         return False
-    return bool(granted) and not set(SERVERS[server]["scope"].split()) <= set(str(granted).split())
+    return bool(granted) and not set(SERVERS[server].get("need", "").split()) <= set(str(granted).split())
 
 
 def disconnect(server: str) -> None:
