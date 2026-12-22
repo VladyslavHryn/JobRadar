@@ -534,6 +534,11 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 на эту вакансию ты уже откликался на Djinni|на цю вакансію ти вже відгукувався на Djinni|you already applied to this job on Djinni
 отклик уже отправлен или вакансии нет|відгук уже надіслано або вакансії немає|already sent or the job is gone
 ответь на все вопросы работодателя|дай відповідь на всі питання роботодавця|answer all of the employer's questions
+Убрать вакансию|Прибрати вакансію|Remove this job
+Убрать вакансии: {}|Прибрати вакансії: {}|Remove jobs: {}
+Показывать браузер|Показувати браузер|Show the browser
+только чтение|лише читання|read only
+вход в окне|вхід у вікні|signed in via window
 `;
 
 const EXACT = new Map(), PATTERNS = [];

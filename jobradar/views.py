@@ -23,6 +23,22 @@ def rows(sql: str, args=()) -> list[dict]:
         return [dict(r) for r in con.execute(sql, args).fetchall()]
 
 
+def links() -> list[dict]:
+    """Что подключено: для строки на главной."""
+    from jobradar import mail, telegram
+    from jobradar.outbox import can_send
+    from jobradar.profile import answerer
+    s = load_settings()
+    provider = s["ai_provider"]
+    out = [{"name": {"codex": "ChatGPT", "claude": "Claude", "gemini": "Gemini"}.get(provider, "ИИ"), "on": bool(answerer.ai_status().get(provider))},
+           {"name": "Gmail", "on": mail.TOKEN_PATH.exists(), "note": "" if can_send() or not mail.TOKEN_PATH.exists() else "только чтение"},
+           {"name": "Telegram", "on": bool(telegram.configured() and s.get("telegram_enabled"))}]
+    out += [{"name": v["name"], "on": mcp.connected(k)} for k, v in mcp.SERVERS.items()]
+    seen = db.kv_get("accounts", {})
+    out += [{"name": v[0], "on": True, "note": "вход в окне"} for k, v in accounts.SITES.items() if k in seen and k not in mcp.SERVERS]
+    return out
+
+
 def today(task: dict) -> dict:
     """«Сегодня»: что происходит, итог прошлого запуска, ответы работодателей."""
     from jobradar import mail
@@ -36,7 +52,7 @@ def today(task: dict) -> dict:
     alerts = [r for r in mail.replies(50) if r["kind"] in ("test", "interview") and r["message_id"] not in done_replies][:5]
     from jobradar.apply import live
     return {"task": task, "run": run_feed(task.get("started")) if task.get("running") else None, "windows": live.snapshot(), "last": {**json.loads(last["stats"]), "at": last["finished"]} if last else None, "sent_week": week,
-            "sent_today": day, "ready": ready, "setup": setup_missing(load_profile()), "filters_done": load_settings()["filters_done"], "filters": load_settings()["filters"], "blocked": load_settings()["blocked_companies"], "max_age": load_settings()["max_age_days"], "pulse": pulse(_submitted()), "alerts": alerts, "queue_count": len(my_queue()["items"]), "coverage": registry.coverage()}
+            "sent_today": day, "ready": ready, "setup": setup_missing(load_profile()), "links": links(), "show_browser": not load_settings()["headless"], "filters_done": load_settings()["filters_done"], "filters": load_settings()["filters"], "blocked": load_settings()["blocked_companies"], "max_age": load_settings()["max_age_days"], "pulse": pulse(_submitted()), "alerts": alerts, "queue_count": len(my_queue()["items"]), "coverage": registry.coverage()}
 
 
 def run_feed(started: float | None) -> dict | None:
@@ -101,7 +117,7 @@ def my_queue() -> dict:
         items.append({"kind": "job", "id": j["id"], "title": j["title"], "company": j["company"] if j["company"] not in ("?", "Company") else "Компания не указана",
                       "location": j["location"], "url": j["url"], "action": "djinni" if mcp.djinni_id(j["url"]) and mcp.connected("djinni") else act, "email": apply_email(j["description"]), "account": signed(j["url"]), "why": why, "date": (j["posted_at"] or j["found_at"] or "")[:10]})
     questions = [{"kind": "question", "id": q["fingerprint"], "title": q["text"], "company": q["example_company"], "options": q["options"],
-                  "blocked": q["blocked_jobs"], "legal": q["risk"] == "legal", "suggest": q["suggest"]} for q in qs]
+                  "blocked": q["blocked_jobs"], "jobs": q["job_ids"], "legal": q["risk"] == "legal", "suggest": q["suggest"]} for q in qs]
     for j in no_form:
         j["account"] = signed(j["url"])
         j["email"] = apply_email(j.pop("description", ""))

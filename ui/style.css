@@ -185,3 +185,17 @@ details.card > p { margin: 10px 0 12px; }
 .filters .preview:empty { display: none; }
 dialog label[hidden] { display: none; }
 dialog select { color: var(--text); width: 100%; }
+.status { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); font-size: 13px; }
+.chip:hover { text-decoration: none; border-color: var(--accent); }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: #4a5670; }
+.chip.on { color: var(--text); }
+.chip.on i { background: var(--good); box-shadow: 0 0 6px var(--good); }
+.chip small { color: var(--dim); }
+.switch { display: inline-flex; align-items: center; gap: 10px; margin-top: 14px; color: var(--dim); cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch i { width: 38px; height: 22px; border-radius: 999px; background: #3a465e; position: relative; transition: background .15s; }
+.switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch input:checked + i { background: var(--accent); }
+.switch input:checked + i::after { transform: translateX(16px); }
+.switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }

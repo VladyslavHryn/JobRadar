@@ -82,6 +82,7 @@ function today(d) {
   const t = d.task, busy = !!(t.running || t.queue.length), l = d.last, c = d.coverage, u = d.pulse || { days: [], outcomes: {}, total: 0, answered: 0, good: 0 };
   const state = busy ? esc(t.progress || "Начинаю…") : l ? `Прошлый запуск, ${when(l.at)}: ${esc(l.text)}.` : "Ещё не запускал.";
   return `
+    ${d.links ? `<div class="status">${d.links.map((x) => `<a class="chip ${x.on ? "on" : ""}" href="#profile" title="${x.on ? "Подключён" : "Не подключён"}"><i></i>${esc(x.name)}${x.note ? `<small>${esc(x.note)}</small>` : ""}</a>`).join("")}</div>` : ""}
     <section class="hero card">
       <div>
         <h1>${busy ? (t.stopping ? "Останавливаюсь" : "Ищу и откликаюсь") : "Отправлено за неделю: " + d.sent_week}</h1>
@@ -90,6 +91,7 @@ function today(d) {
           ${busy ? `<button class="big" data-do="stop" ${t.stopping ? "disabled" : ""}>Стоп</button>` : `<button class="main big" data-do="go">Найти и откликнуться</button>`}
           ${busy ? `<span class="dim">Текущая форма дозаполнится, новых не будет.</span>` : d.ready ? `<span class="dim">Готовы к отправке: ${d.ready}</span>` : ""}
         </div>
+        <label class="switch"><input type="checkbox" data-setting="show_browser" ${d.show_browser ? "checked" : ""}><i></i>Показывать браузер</label>
       </div>
       ${radar(d, busy)}
     </section>
@@ -219,7 +221,8 @@ function queueItem(i) {
       : `<input name="value" required placeholder="Твой ответ" aria-label="Ответ" value="${esc(i.suggest)}">`;
     return `<li class="job card">${avatar(i.company)}<div class="what"><b>${esc(i.title)}</b>
       <div class="dim">${esc(i.company)}. ${i.legal ? "Юридический вопрос, нужен твой ответ. " : ""}${i.blocked > 1 ? `Ждут вакансий: ${i.blocked}.` : "Ответишь один раз, дальше сам."}</div>
-      <form class="row answer" data-form="answer" data-id="${esc(i.id)}">${field}<button class="main">${i.suggest ? "Подтвердить" : "Ответить"}</button></form></div></li>`;
+      <form class="row answer" data-form="answer" data-id="${esc(i.id)}">${field}<button class="main">${i.suggest ? "Подтвердить" : "Ответить"}</button></form></div>
+      ${i.jobs?.length ? `<div class="act"><button class="link" data-drop="${i.jobs.join(",")}">${i.jobs.length > 1 ? `Убрать вакансии: ${i.jobs.length}` : "Убрать вакансию"}</button></div>` : ""}</li>`;
   }
   const code = i.action === "code"
     ? `<form class="row answer" data-form="code" data-id="${i.id}"><input name="code" required autocomplete="one-time-code" placeholder="Код из письма" aria-label="Код из письма"><button class="main">Ввести</button></form>` : "";
@@ -465,7 +468,11 @@ document.addEventListener("click", (e) => {
   else if (d.do === "preview") showPreview(b);
   else if (d.do === "stop") act(() => api("/api/stop", {}));
   else if (d.do === "sample_done") act(() => api("/api/sample_done", {}), "Спасибо, следующая проверка через неделю.");
-  else if (d.djinniJob) openDjinni(d.djinniJob, b);
+  else if (d.drop) {
+    const ids = d.drop.split(",").map(Number);
+    if (!confirm(T(`Убрать из очереди: ${ids.length}?`))) return;
+    act(() => api("/api/bulk", { ids, action: "skip" }), `Убрал: ${ids.length}.`);
+  } else if (d.djinniJob) openDjinni(d.djinniJob, b);
   else if (d.mcp) act(() => api("/api/mcp", { server: d.mcp, action: d.action }), d.action === "connect" ? "Открываю страницу площадки в браузере: разреши доступ." : "Отключил.");
   else if (d.account) act(() => api("/api/account", { site: d.account, action: d.action }), d.action === "connect" ? "Открываю окно. Войди сам и закрой его." : "Выхожу.");
   else if (d.mail) openMail(d.mail, d.ref, b);
