@@ -100,6 +100,7 @@ function today(d) {
     ${t.fast && !d.windows.length ? `<p>Открыто окно браузера: ${esc(t.fast.replace(/ #\d+$/, ""))}. Закончи в нём.</p>` : ""}
     ${!busy && l?.problems?.length ? `<p class="bad">${l.problems.map(esc).join("<br>")}</p>` : ""}
     ${d.pulse ? "" : `<p class="card">Чтобы заработали графики, перезапусти JobRadar.</p>`}
+    ${d.filters_done === false ? `<section class="card accent"><h2>Какие вакансии искать</h2>${filtersForm(d.filters, d.blocked)}</section>` : ""}
     <div class="tiles">
       ${tile("Сегодня", d.sent_today, "откликов ушло", "#sent")}
       ${tile("Всего", num(u.total), "откликов", "#stats")}
@@ -116,6 +117,20 @@ function today(d) {
     <section class="card"><h2>Нашёл вакансию сам</h2>
       <form class="row" data-form="add"><input name="url" type="url" required placeholder="Ссылка на вакансию" aria-label="Ссылка на вакансию"><button>Добавить</button></form></section>
     <p class="dim">Компаний под наблюдением: ${num(c.total)}, проверено за три дня: ${num(c.fresh)}.</p>`;
+}
+
+/* ---------- Фильтры ---------- */
+const ROLES = [["dev", "Разработка"], ["qa", "Тестирование"], ["support", "Поддержка и админ"], ["data", "Данные"], ["seo", "SEO"]];
+const LEVELS = [["junior", "Только где прямо написано junior, intern или без опыта"], ["open", "Ещё и где уровень не указан"], ["two", "Ещё и где просят до 2 лет опыта"]];
+function filtersForm(f = {}, blocked = []) {
+  const box = (type, name, value, on, text) => `<label class="check"><input type="${type}" name="${name}" value="${value}" ${on ? "checked" : ""}>${text}</label>`;
+  return `<form class="filters" data-form="filters">
+    <fieldset><legend>Роли (ничего не отмечено: все)</legend>${ROLES.map(([k, v]) => box("checkbox", "roles", k, f.roles?.includes(k), v)).join("")}</fieldset>
+    <fieldset class="col"><legend>Уровень</legend>${LEVELS.map(([k, v]) => box("radio", "level", k, (f.level || "open") === k, v)).join("")}</fieldset>
+    <fieldset class="col"><legend>Ещё</legend>${box("checkbox", "office", "1", f.office, "Брать офис и гибрид в моём городе (иначе только удалённо)")}
+      ${box("checkbox", "c1", "1", f.c1, "Брать вакансии, где просят английский C1")}</fieldset>
+    <label class="block">Компании, куда не отправлять, через запятую<input name="blocked" value="${esc((blocked || []).join(", "))}"></label>
+    <button class="main">Сохранить фильтры</button></form>`;
 }
 
 /* ---------- Статистика ---------- */
@@ -239,6 +254,7 @@ function profile(d) {
     <h2>Готовые ответы</h2>
     ${open.length ? `<details open><summary>Без ответа: ${open.length}</summary><ul class="list">${open.map(ans).join("")}</ul></details>` : ""}
     <details><summary>С ответом: ${have.length}</summary><ul class="list">${have.map(ans).join("")}</ul></details>
+    <h2>Фильтры</h2>${filtersForm(s.filters, s.blocked_companies)}
     <h2>ИИ</h2><p class="dim">Отбирает вакансии и пишет ответы. Выбери, что у тебя есть.</p>
     <div class="row"><select data-choice="ai_provider" aria-label="ИИ">${AIS.map(([k, name]) => `<option value="${k}" ${s.ai_provider === k ? "selected" : ""}>${name}</option>`).join("")}</select></div>
     ${d.ai?.[s.ai_provider] ? `<p class="good">Подключён.</p>` : `<p class="bad">Не подключён. ${(AIS.find(([k]) => k === s.ai_provider) || AIS[0])[2]}</p>`}
@@ -289,7 +305,8 @@ const URLS = { today: "/api/today", queue: "/api/queue", sent: "/api/application
 const where = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "today");
 // Не перерисовываем то, что человек сейчас заполняет.
 const typing = () => { const a = document.activeElement; return page.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox"; };
-const dirty = () => [...page.querySelectorAll("form input:not([type=checkbox]), form textarea")].some((e) => e.value !== e.defaultValue);
+const dirty = () => [...page.querySelectorAll("form input:not([type=checkbox]):not([type=radio]), form textarea")].some((e) => e.value !== e.defaultValue)
+  || [...page.querySelectorAll("form.filters input[type=checkbox], form.filters input[type=radio]")].some((e) => e.checked !== e.defaultChecked);
 
 // Меняем только то, что изменилось: иначе каждые 1,5 с страница строится заново и анимации дёргаются.
 function morph(from, to) {
@@ -303,7 +320,7 @@ function morph(from, to) {
       for (const { name } of [...o.attributes]) if (name !== "open" && !n.hasAttribute(name)) o.removeAttribute(name);
       for (const { name, value } of [...n.attributes]) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
       morph(o, n);
-      if (o.type === "checkbox") o.checked = n.hasAttribute("checked");
+      if (o.type === "checkbox" || o.type === "radio") o.checked = n.hasAttribute("checked");
       else if (/^(INPUT|SELECT|TEXTAREA)$/.test(o.nodeName) && o.type !== "file" && o.value !== n.value) o.value = n.value;
     }
   });
@@ -403,7 +420,11 @@ document.addEventListener("submit", (e) => {
   document.activeElement?.blur();
   if (send) send.disabled = true;
   const done = (fn, ok) => act(fn, ok).finally(() => { if (send) send.disabled = false; });
-  if (f.dataset.form === "add") done(async () => { const r = await api("/api/add_url", v); f.reset(); return r; }, (r) => r.message || (r.duplicate ? "Эта вакансия уже есть." : `Добавил: ${r.title}, ${r.company}. Уйдёт в следующий запуск.`));
+  if (f.dataset.form === "filters") {
+    const fd = new FormData(f);
+    done(() => api("/api/settings", { filters: { roles: fd.getAll("roles"), level: fd.get("level") || "open", office: fd.has("office"), c1: fd.has("c1") },
+      blocked_companies: String(fd.get("blocked") || "").split(",").map((x) => x.trim()).filter(Boolean), filters_done: true }), "Фильтры сохранены. Отсеянное за две недели перепроверяю.");
+  } else if (f.dataset.form === "add") done(async () => { const r = await api("/api/add_url", v); f.reset(); return r; }, (r) => r.message || (r.duplicate ? "Эта вакансия уже есть." : `Добавил: ${r.title}, ${r.company}. Уйдёт в следующий запуск.`));
   else if (f.dataset.form === "answer") done(() => api("/api/question_answer", { fingerprint: f.dataset.id, value: v.value, auto_ok: true }), requeued);
   else if (f.dataset.form === "code") done(() => api(`/api/job/${f.dataset.id}/code`, { code: v.code }), "Ввожу код.");
   else if (f.dataset.form === "bank") {

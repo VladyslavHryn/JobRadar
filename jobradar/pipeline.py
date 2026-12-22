@@ -297,7 +297,7 @@ def reset_stuck_filling(minutes: int = 30) -> int:
     return n
 
 
-def requeue_filtered() -> dict:
+def requeue_filtered(days: int = 14) -> dict:
     """Отсеянные эвристиками вакансии прогнать через свежие правила: прошедшие вернуть в unchecked (на ИИ-проверку).
     Не трогаем: ИИ-отказы («ИИ: …»), tracker, поданные из таблицы."""
     s = load_settings()
@@ -307,13 +307,16 @@ def requeue_filtered() -> dict:
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM jobs WHERE status='filtered' AND COALESCE(source,'') <> 'tracker' "
             "AND COALESCE(status_reason,'') NOT LIKE 'ИИ:%' AND COALESCE(status_reason,'') NOT LIKE '%уже подано%' "
-            "AND COALESCE(description,'')<>''").fetchall()]
+            "AND COALESCE(status_reason,'') NOT LIKE 'компания%' AND COALESCE(status_reason,'') NOT LIKE 'оригинал%' "
+            "AND COALESCE(status_reason,'') NOT LIKE 'мусорный%' AND COALESCE(status_reason,'') NOT LIKE '%закрыт%' "
+            "AND found_at >= ? AND COALESCE(description,'')<>''",
+            ((datetime.now(timezone.utc) - timedelta(days=days)).isoformat(),)).fetchall()]
         for d in rows:
             res["scanned"] += 1
             try:
                 d["_ua_friendly"] = uafriendly.is_friendly(d["company"])
                 ok, _ = filters.check(d, s.get("max_age_days", 30), s.get("relaxed_location", True))
-                if not ok or db.already_applied(con, d["company"], d["title"], d["url"]):
+                if not ok or db.is_blocked(d) or db.already_applied(con, d["company"], d["title"], d["url"]):
                     continue
                 sc, reasons = scoring.score(d, profile)
                 con.execute("UPDATE jobs SET status='unchecked', status_reason=?, score=?, score_reasons=?, updated_at=? "

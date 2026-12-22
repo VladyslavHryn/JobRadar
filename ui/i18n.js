@@ -438,6 +438,23 @@ JobRadar: нужен код из письма|JobRadar: потрібен код 
 Получи ключ на aistudio.google.com и впиши GEMINI_API_KEY в файл .env рядом с программой.|Отримай ключ на aistudio.google.com і впиши GEMINI_API_KEY у файл .env поруч із програмою.|Get a key at aistudio.google.com and put GEMINI_API_KEY into the .env file next to the app.
 ИИ (Claude)|ШІ (Claude)|AI (Claude)
 ИИ (ключ Gemini)|ШІ (ключ Gemini)|AI (Gemini key)
+Какие вакансии искать|Які вакансії шукати|Which jobs to look for
+Фильтры|Фільтри|Filters
+Поддержка и админ|Підтримка та адмін|Support and admin
+Только где прямо написано junior, intern или без опыта|Лише де прямо написано junior, intern або без досвіду|Only where it says junior, intern or no experience
+Ещё и где уровень не указан|Ще й де рівень не вказано|Also where no level is stated
+Ещё и где просят до 2 лет опыта|Ще й де просять до 2 років досвіду|Also where up to 2 years are asked
+Роли (ничего не отмечено: все)|Ролі (нічого не позначено: всі)|Roles (none ticked: all)
+Уровень|Рівень|Level
+Ещё|Ще|More
+Брать офис и гибрид в моём городе (иначе только удалённо)|Брати офіс і гібрид у моєму місті (інакше лише віддалено)|Include office and hybrid in my city (otherwise remote only)
+Брать вакансии, где просят английский C1|Брати вакансії, де просять англійську C1|Include jobs asking for C1 English
+Компании, куда не отправлять, через запятую|Компанії, куди не надсилати, через кому|Companies to skip, comma separated
+Сохранить фильтры|Зберегти фільтри|Save filters
+Фильтры сохранены. Отсеянное за две недели перепроверяю.|Фільтри збережено. Відсіяне за два тижні перевіряю заново.|Filters saved. Rechecking jobs rejected in the last two weeks.
+Удалённо из Украины|Віддалено з України|Remote from Ukraine
+роль не из выбранных|роль не з вибраних|role not selected
+нет прямого признака джуна|немає прямої ознаки джуна|not explicitly junior
 `;
 
 const EXACT = new Map(), PATTERNS = [];

@@ -407,6 +407,10 @@ class H(BaseHTTPRequestHandler):
             if "show_browser" in b:
                 b["headless"] = not b.pop("show_browser")
             save_settings({k: v for k, v in b.items() if k in views.SETTINGS_UI})
+            if "filters" in b:  # правила поменялись: перепроверить отсеянное за две недели, прошедшее уйдёт на проверку ИИ
+                from jobradar.filter import prefs
+                prefs.reset()
+                submit("Фильтры: перепроверяю отсеянное", pipeline.requeue_filtered)
         elif p == "/api/cv":
             self._cv(b)
         elif p == "/api/gmail":

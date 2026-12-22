@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from jobradar.filter import prefs
+
 from jobradar.util import age_days
 
 # lead/staff не признак сеньора в «Lead Generation», «Staff Augmentation», «Lead time»
@@ -317,6 +319,8 @@ UA_PLACE = re.compile(r"\b(ukraine|україна|kyiv|kiev|київ|lviv|kharki
 def location_ok(location: str, desc: str, remote_flag: bool | None, relaxed: bool = False) -> tuple[bool, str]:
     loc = location or ""
     head = (desc or "")[:6000]
+    if prefs.own_city(loc):  # разрешил офис и гибрид в своём городе
+        return True, ""
     if HYBRID.search(loc) and not OR_REMOTE.search(loc) and not FULLY_REMOTE.search(head):
         return False, f"офис/гибрид: {loc[:60]}"
     if UA_PLACE.search(loc) and not (remote_flag or REMOTE.search(loc) or FULLY_REMOTE.search(head)
@@ -378,6 +382,11 @@ SUPPORT_IT_DESC = re.compile(r"\b(technical support|saas|software|api|troublesho
                              r"ticketing|jira|zendesk|application support|it support)\b", re.I)
 
 
+def _years_limit() -> int:
+    """С какого требования опыта вакансия не подходит."""
+    return 3 if prefs.get()[0]["level"] == "two" else 2
+
+
 def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bool, str]:
     title = j.get("title", "")
     desc = j.get("description", "") or ""
@@ -387,7 +396,7 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
         return False, "сеньорный заголовок"
     if HIGH_TITLE.search(title) or (re.search(r"\bmanager\b", title, re.I) and not JUNIOR_MANAGER_OK.search(title)):
         return False, "сеньорный/управленческий заголовок"
-    if re.search(r"\(hy(?:brid)?\b|\bhybrid\b|\bon-?site\b", title, re.I):
+    if re.search(r"\(hy(?:brid)?\b|\bhybrid\b|\bon-?site\b", title, re.I) and not prefs.own_city(f"{title} {j.get('location', '')}"):
         return False, "гибрид/офис в заголовке"
     if re.search(r"\bco-?op\b|\bwerkstudent|\bworking student\b|\bmasterarbeit|\bbachelorarbeit|\bstage\b.{0,30}\(f/h\)|\balternance\b", title, re.I):
         return False, "студенческая программа одной страны (co-op, Werkstudent, stage)"
@@ -400,6 +409,9 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
     rt = role_type(title)
     if not rt:
         return False, "не IT-роль"
+    chosen = prefs.get()[0]
+    if chosen["roles"] and ("support" if rt == "ops" else rt) not in chosen["roles"]:
+        return False, "роль не из выбранных"
     if rt == "support" and SUPPORT_NONIT.search(title) and not SUPPORT_IT_TITLE.search(title) \
             and not SUPPORT_IT_DESC.search(desc[:3000]):
         return False, "не IT (клиентский саппорт без IT-контекста)"
@@ -417,7 +429,7 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
             return False, "уровень выше джуна в заголовке"
         y0 = min_years(desc)
         hard = HARD_LEVEL.search(desc[:8000])
-        if y0 is not None and y0 >= 2:
+        if y0 is not None and y0 >= _years_limit():
             return False, f"опыт {y0}+ лет"
         if y0 is not None:
             j["_level"] = "desc_years"
@@ -433,8 +445,10 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
             j["_level"] = "desc_exp"  # «strong experience» без срока: не отказ, решает ИИ-проверка (2026-12-21)
         else:
             j["_level"] = "desc_none"  # 2026-12-20: опыт не требуют прямо; подходит ли пользователю, решает ИИ-проверка
+    if chosen["level"] == "junior" and j["_level"] in ("desc_none", "desc_exp", "ua_company", "support"):
+        return False, "нет прямого признака джуна"
     full = f"{title}\n{clean_text(desc)}"
-    m = en_high(full)
+    m = not chosen["c1"] and en_high(full)
     if m:
         return False, f"английский: «{m.group(0)}»"
     mt = re.search(rf"\b({OTHER_LANGS})(?:\s*\([^)]*\))?\s+(?:language|speaking|speaker|native|translator|linguist)", title, re.I)
@@ -453,7 +467,7 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
     if why_res:
         return False, why_res
     y = min_years(desc)
-    if y is not None and y >= 2:  # пользователь: 2+ года = не для него (2026-12-19)
+    if y is not None and y >= _years_limit():  # сколько лет уже много, выбирается в «Фильтрах»
         return False, f"опыт {y}+ лет"
     a = age_days(j.get("posted_at"))
     if a is not None:

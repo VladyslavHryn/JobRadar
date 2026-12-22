@@ -14,7 +14,7 @@ from jobradar.i18n import ai_reasons
 from jobradar.outbox import apply_email, can_send
 from jobradar.profile import answers_bank
 
-SETTINGS_UI = ("background_search", "tailor_cv", "telegram_enabled", "windows_toast", "autoapply_after_search", "daily_limit", "headless", "lang", "ai_provider")
+SETTINGS_UI = ("background_search", "tailor_cv", "telegram_enabled", "windows_toast", "autoapply_after_search", "daily_limit", "headless", "lang", "ai_provider", "filters", "filters_done", "blocked_companies")
 CODE_REASON = "нужен код из письма"
 
 
@@ -36,7 +36,7 @@ def today(task: dict) -> dict:
     alerts = [r for r in mail.replies(50) if r["kind"] in ("test", "interview") and r["message_id"] not in done_replies][:5]
     from jobradar.apply import live
     return {"task": task, "run": run_feed(task.get("started")) if task.get("running") else None, "windows": live.snapshot(), "last": {**json.loads(last["stats"]), "at": last["finished"]} if last else None, "sent_week": week,
-            "sent_today": day, "ready": ready, "setup": setup_missing(load_profile()), "pulse": pulse(_submitted()), "alerts": alerts, "queue_count": len(my_queue()["items"]), "coverage": registry.coverage()}
+            "sent_today": day, "ready": ready, "setup": setup_missing(load_profile()), "filters_done": load_settings()["filters_done"], "filters": load_settings()["filters"], "blocked": load_settings()["blocked_companies"], "pulse": pulse(_submitted()), "alerts": alerts, "queue_count": len(my_queue()["items"]), "coverage": registry.coverage()}
 
 
 def run_feed(started: float | None) -> dict | None:
@@ -208,10 +208,12 @@ def applications() -> dict:
     since = f"found_at >= '{(datetime.now(timezone.utc) - timedelta(days=7)).isoformat()}'"
     sent7 = "datetime(submitted_at) >= datetime('now','-7 days')"
     fit = "status NOT IN ('filtered','unchecked','skipped')"
+    away = " OR ".join(f"status_reason LIKE '{x}%'" for x in ("офис", "гибрид", "remote только", "локация", "страна", "нет признака удал"))
     with db.db() as con:
         def one(q):
             return con.execute(q).fetchone()[0]
         funnel = [["Нашёл", one(f"SELECT COUNT(*) FROM jobs WHERE {since}")],
+                  ["Удалённо из Украины", one(f"SELECT COUNT(*) FROM jobs WHERE {since} AND NOT (status='filtered' AND ({away}))")],
                   ["Подходят", one(f"SELECT COUNT(*) FROM jobs WHERE {since} AND {fit}")],
                   ["Есть форма", one(f"SELECT COUNT(*) FROM jobs WHERE {since} AND {fit} AND status NOT IN ('no_form','link_only')")],
                   ["Отправлено", one(f"SELECT COUNT(DISTINCT job_id) FROM applications WHERE {sent7}")],

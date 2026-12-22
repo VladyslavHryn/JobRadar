@@ -71,6 +71,16 @@ Open **Profile** and fill in:
 
 Press **Save profile**, go to **Today** and press **Find and apply**.
 
+## Choose your filters
+
+On the first start the main screen asks which jobs you want; you can change it any time in **Profile → Filters**:
+
+- **Roles:** development, QA, support, data, SEO.
+- **Level:** explicit junior only, also jobs with no stated level, or also up to 2 years of experience.
+- Office or hybrid work in your own city (otherwise remote only).
+- Jobs that ask for C1 English.
+- Companies you never want to apply to.
+
 ## Gmail (optional)
 
 Lets the app see employers' replies and help you answer.
