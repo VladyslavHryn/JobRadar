@@ -539,6 +539,9 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 Показывать браузер|Показувати браузер|Show the browser
 только чтение|лише читання|read only
 вход в окне|вхід у вікні|signed in via window
+✕ Убрать|✕ Прибрати|✕ Remove
+Вопрос пропадёт вместе с вакансией|Питання зникне разом із вакансією|The question goes away together with the job
+✕ Убрать все вопросы вместе с вакансиями: {}|✕ Прибрати всі питання разом із вакансіями: {}|✕ Remove all questions with their jobs: {}
 `;
 
 const EXACT = new Map(), PATTERNS = [];

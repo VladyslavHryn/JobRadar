@@ -222,7 +222,7 @@ function queueItem(i) {
     return `<li class="job card">${avatar(i.company)}<div class="what"><b>${esc(i.title)}</b>
       <div class="dim">${esc(i.company)}. ${i.legal ? "Юридический вопрос, нужен твой ответ. " : ""}${i.blocked > 1 ? `Ждут вакансий: ${i.blocked}.` : "Ответишь один раз, дальше сам."}</div>
       <form class="row answer" data-form="answer" data-id="${esc(i.id)}">${field}<button class="main">${i.suggest ? "Подтвердить" : "Ответить"}</button></form></div>
-      ${i.jobs?.length ? `<div class="act"><button class="link" data-drop="${i.jobs.join(",")}">${i.jobs.length > 1 ? `Убрать вакансии: ${i.jobs.length}` : "Убрать вакансию"}</button></div>` : ""}</li>`;
+      ${i.jobs?.length ? `<div class="act"><button data-drop="${i.jobs.join(",")}" title="Вопрос пропадёт вместе с вакансией">✕ Убрать</button></div>` : ""}</li>`;
   }
   const code = i.action === "code"
     ? `<form class="row answer" data-form="code" data-id="${i.id}"><input name="code" required autocomplete="one-time-code" placeholder="Код из письма" aria-label="Код из письма"><button class="main">Ввести</button></form>` : "";
@@ -237,10 +237,12 @@ function queueItem(i) {
 function queue(d) {
   const jobs = d.items.filter((i) => i.kind === "job"), n = jobs.filter((i) => picked.has(i.id)).length;
   const canSend = jobs.filter((i) => picked.has(i.id) && i.action === "send").length;
+  const asked = [...new Set(d.items.flatMap((i) => (i.kind === "question" && i.jobs) || []))];
   return `<h1>Моя очередь</h1><p class="dim">${d.items.length ? "Здесь только то, что без тебя не сделать." : ""}</p>
     ${d.items.length ? "" : `<section class="card empty"><div class="radar" aria-hidden="true"><b></b></div><h2>Всё разобрано</h2><p class="dim">Пусто. Всё, что можно, программа делает сама.</p></section>`}
     ${jobs.length ? `<div class="row bar"><label class="check"><input type="checkbox" data-pick="all" ${n && n === jobs.length ? "checked" : ""}>Выбрать всё</label>
       ${n ? `<span class="dim">Выбрано ${n}</span>${canSend ? `<button class="main" data-bulk="send">Откликнуться: ${canSend}</button>` : ""}<button data-bulk="skip">Убрать выбранные</button>` : ""}</div>` : ""}
+    ${asked.length ? `<div class="row bar"><button data-drop="${asked.join(",")}">✕ Убрать все вопросы вместе с вакансиями: ${asked.length}</button></div>` : ""}
     <ul class="jobs">${d.items.map(queueItem).join("")}</ul>
     ${d.no_form.length ? `<details class="card"><summary>Без формы: ${d.no_form.length}</summary><p class="dim">Подходят, но форму работодателя найти не удалось, есть только объявление на чужом сайте.</p>
       <ul class="jobs">${d.no_form.map((j) => row(j, `${underAccount(j)}<button data-site="${href(j.url)}">Открыть сайт</button>${j.email ? `<button data-mail="apply" data-ref="${j.id}">Подать письмом</button>` : ""}<button data-job="${j.id}" data-act="mark_sent">Я подал</button><button class="link" data-job="${j.id}" data-act="skip">Убрать</button>`)).join("")}</ul></details>` : ""}
