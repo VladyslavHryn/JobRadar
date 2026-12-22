@@ -19,14 +19,14 @@
   </nav>
   <main id="page"></main>
   <dialog id="mail" aria-label="Письмо">
-    <h2>Письмо</h2>
+    <h2>Письмо <small class="count dim"></small></h2>
     <label>Кому<input name="to" type="email"></label>
     <label>Тема<input name="subject"></label>
     <label>Текст<textarea name="body" rows="12"></textarea></label>
     <label class="check"><input type="checkbox" name="cv">Приложить резюме</label>
     <div class="extra"></div>
     <p class="hint dim" role="status"></p>
-    <div class="row"><button class="main" data-send type="button">Отправить</button><button data-close type="button">Закрыть</button></div>
+    <div class="row"><button class="main" data-send type="button">Отправить</button><button data-skip type="button" hidden>Пропустить</button><button data-close type="button">Закрыть</button></div>
   </dialog>
   <p id="note" role="status" aria-live="polite"></p>
   <script src="/ui/i18n.js"></script>

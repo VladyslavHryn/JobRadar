@@ -542,6 +542,9 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 ✕ Убрать|✕ Прибрати|✕ Remove
 Вопрос пропадёт вместе с вакансией|Питання зникне разом із вакансією|The question goes away together with the job
 ✕ Убрать все вопросы вместе с вакансиями: {}|✕ Прибрати всі питання разом із вакансіями: {}|✕ Remove all questions with their jobs: {}
+Откликнуться на всё: {}|Відгукнутися на все: {}|Apply to all: {}
+Очередь Djinni пройдена.|Чергу Djinni пройдено.|Djinni queue done.
+Пропустить|Пропустити|Skip
 `;
 
 const EXACT = new Map(), PATTERNS = [];

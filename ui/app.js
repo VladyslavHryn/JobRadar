@@ -236,10 +236,11 @@ function queueItem(i) {
 }
 function queue(d) {
   const jobs = d.items.filter((i) => i.kind === "job"), n = jobs.filter((i) => picked.has(i.id)).length;
-  const canSend = jobs.filter((i) => picked.has(i.id) && i.action === "send").length;
+  const can = jobs.filter((i) => CAN.includes(i.action)), canSend = can.filter((i) => picked.has(i.id)).length;
   const asked = [...new Set(d.items.flatMap((i) => (i.kind === "question" && i.jobs) || []))];
   return `<h1>Моя очередь</h1><p class="dim">${d.items.length ? "Здесь только то, что без тебя не сделать." : ""}</p>
     ${d.items.length ? "" : `<section class="card empty"><div class="radar" aria-hidden="true"><b></b></div><h2>Всё разобрано</h2><p class="dim">Пусто. Всё, что можно, программа делает сама.</p></section>`}
+    ${can.length ? `<div class="row go"><button class="main big" data-do="apply_all">Откликнуться на всё: ${can.length}</button></div>` : ""}
     ${jobs.length ? `<div class="row bar"><label class="check"><input type="checkbox" data-pick="all" ${n && n === jobs.length ? "checked" : ""}>Выбрать всё</label>
       ${n ? `<span class="dim">Выбрано ${n}</span>${canSend ? `<button class="main" data-bulk="send">Откликнуться: ${canSend}</button>` : ""}<button data-bulk="skip">Убрать выбранные</button>` : ""}</div>` : ""}
     ${asked.length ? `<div class="row bar"><button data-drop="${asked.join(",")}">✕ Убрать все вопросы вместе с вакансиями: ${asked.length}</button></div>` : ""}
@@ -249,6 +250,26 @@ function queue(d) {
     ${d.sample.length ? `<details class="card"><summary>Проверь фильтр: ${d.sample.length} отсеянных за неделю</summary><p class="dim">Если что-то выброшено зря, верни. По этим отметкам правлю правила.</p>
       <ul class="jobs">${d.sample.map((j) => row(j, `<button data-job="${j.id}" data-act="misfilter">Вернуть</button>`, reason(j.why))).join("")}</ul>
       <button class="main" data-do="sample_done">Остальное верно</button></details>` : ""}`;
+}
+
+// «Откликнуться»: обычные формы программа отправляет сама, Djinni идёт по очереди: читаешь письмо и жмёшь «Отправить».
+const CAN = ["send", "open", "djinni"];
+let line = [], lineSize = 0;
+const drafts = {};
+const draft = (id) => (drafts[id] ??= api("/api/djinni/draft", { job_id: id }).catch((e) => { delete drafts[id]; throw e; }));
+function applyMany(items) {
+  const auto = items.filter((i) => i.action !== "djinni").map((i) => i.id);
+  if (auto.length) act(() => api("/api/bulk", { ids: auto, action: "send" }), `Отправляю: ${auto.length}. Ход виден в разделе «Сегодня».`);
+  line = items.filter((i) => i.action === "djinni").map((i) => i.id);
+  lineSize = line.length;
+  nextInLine();
+}
+async function nextInLine() {
+  if (box.open) box.close();
+  const id = line.shift();
+  if (!id) { if (lineSize) say("Очередь Djinni пройдена."); lineSize = 0; return; }
+  if (line[0]) draft(line[0]).catch(() => {}); // следующий черновик пишется, пока читаешь этот
+  if (!(await openDjinni(id))) nextInLine();
 }
 
 /* ---------- Отклики ---------- */
@@ -339,11 +360,13 @@ function djinniMode(on, extra = "") {
   box.querySelector(".extra").innerHTML = extra;
   localize(box.querySelector(".extra"));
 }
-async function openDjinni(jobId, button) {
+async function openDjinni(jobId, button = {}) {
+  let shown = false;
   button.disabled = true;
   say("Пишу черновик, это до минуты…");
   try {
-    letter = await api("/api/djinni/draft", { job_id: jobId });
+    letter = await draft(+jobId);
+    delete drafts[+jobId];
     const cvs = letter.cvs.length ? `<label>Резюме на Djinni<select name="cv_id">${letter.cvs.map((c) => `<option value="${c.id}" ${c.default ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : "";
     const rule = letter.salary_rule.must_match ? `<label>${esc(`Зарплата, $ в месяц: от ${letter.salary_rule.accepted_min} до ${letter.salary_rule.accepted_max}`)}<input name="salary" type="number"></label>` : "";
     const qs = letter.questions.map((q) => `<label>${esc(q.text)}<textarea data-q="${q.id}" rows="2">${esc(q.value)}</textarea></label>`).join("");
@@ -351,9 +374,13 @@ async function openDjinni(jobId, button) {
     box.querySelector("[name=body]").value = letter.body;
     box.querySelector(".hint").textContent = T(letter.note);
     note.textContent = "";
+    box.querySelector(".count").textContent = lineSize > 1 ? `${lineSize - line.length} / ${lineSize}` : "";
+    box.querySelector("[data-skip]").hidden = !line.length;
     box.showModal();
+    shown = true;
   } catch (e) { say(e.message); }
   button.disabled = false;
+  return shown;
 }
 async function openMail(kind, ref, button) {
   button.disabled = true;
@@ -361,6 +388,9 @@ async function openMail(kind, ref, button) {
   try {
     letter = await api("/api/mail/draft", { kind, ref });
     djinniMode(false);
+    line = []; lineSize = 0;
+    box.querySelector(".count").textContent = "";
+    box.querySelector("[data-skip]").hidden = true;
     box.querySelector("[name=to]").value = letter.to;
     box.querySelector("[name=subject]").value = letter.subject;
     box.querySelector("[name=body]").value = letter.body;
@@ -371,7 +401,9 @@ async function openMail(kind, ref, button) {
   } catch (e) { say(e.message); }
   button.disabled = false;
 }
-box.querySelector("[data-close]").addEventListener("click", () => box.close());
+box.querySelector("[data-close]").addEventListener("click", () => { line = []; lineSize = 0; box.close(); });
+box.addEventListener("cancel", () => { line = []; lineSize = 0; }); // Esc
+box.querySelector("[data-skip]").addEventListener("click", nextInLine);
 box.querySelector("[data-send]").addEventListener("click", async (e) => {
   const v = (n) => box.querySelector(`[name=${n}]`);
   e.target.disabled = true;
@@ -380,6 +412,7 @@ box.querySelector("[data-send]").addEventListener("click", async (e) => {
       await api("/api/djinni/apply", { job_id: letter.job_id, body: v("body").value, cv_id: v("cv_id")?.value, salary: v("salary")?.value,
         question_count: letter.questions.length, answers: [...box.querySelectorAll("[data-q]")].map((t) => ({ id: t.dataset.q, value: t.value })) });
       box.close(); say("Отклик отправлен."); await load("keep");
+      if (line.length) nextInLine(); else lineSize = 0;
     } catch (err) { box.querySelector(".hint").textContent = T(err.message); }
     e.target.disabled = false;
     return;
@@ -474,7 +507,8 @@ document.addEventListener("click", (e) => {
     const ids = d.drop.split(",").map(Number);
     if (!confirm(T(`Убрать из очереди: ${ids.length}?`))) return;
     act(() => api("/api/bulk", { ids, action: "skip" }), `Убрал: ${ids.length}.`);
-  } else if (d.djinniJob) openDjinni(d.djinniJob, b);
+  } else if (d.djinniJob) { line = []; lineSize = 0; openDjinni(d.djinniJob, b); }
+  else if (d.do === "apply_all") applyMany(data.items.filter((i) => i.kind === "job" && CAN.includes(i.action)));
   else if (d.mcp) act(() => api("/api/mcp", { server: d.mcp, action: d.action }), d.action === "connect" ? "Открываю страницу площадки в браузере: разреши доступ." : "Отключил.");
   else if (d.account) act(() => api("/api/account", { site: d.account, action: d.action }), d.action === "connect" ? "Открываю окно. Войди сам и закрой его." : "Выхожу.");
   else if (d.mail) openMail(d.mail, d.ref, b);
@@ -486,10 +520,12 @@ document.addEventListener("click", (e) => {
     if (d.act === "skip") return act(async () => { await api(`/api/job/${d.job}/skip`, {}); say("Убрал из очереди.", d.job); });
     act(() => api(`/api/job/${d.job}/${d.act}`, {}), { open: "Открываю окно и заполняю форму. Проверь и нажми отправку в нём.", send: "Отправляю. Итог будет в разделе «Сегодня».", misfilter: "Вернул в очередь.", browse: "Открываю в окне программы. Дальше ты; закончишь, закрой окно.", unskip: "Вернул.", take: "Окно твоё. Закончи анкету и нажми отправку, я увижу." }[d.act]);
   } else if (d.bulk) {
-    const jobs = data.items.filter((i) => i.kind === "job" && picked.has(i.id) && (d.bulk === "skip" || i.action === "send")).map((i) => i.id);
+    const chosen = data.items.filter((i) => i.kind === "job" && picked.has(i.id) && (d.bulk === "skip" || CAN.includes(i.action)));
+    if (d.bulk === "send") { picked.clear(); return applyMany(chosen); }
+    const jobs = chosen.map((i) => i.id);
     if (d.bulk === "skip" && !confirm(T(`Убрать из очереди: ${jobs.length}?`))) return;
     jobs.forEach((i) => picked.delete(i));
-    act(() => api("/api/bulk", { ids: jobs, action: d.bulk }), d.bulk === "skip" ? `Убрал: ${jobs.length}.` : `Отправляю: ${jobs.length}. Ход виден в разделе «Сегодня».`);
+    act(() => api("/api/bulk", { ids: jobs, action: "skip" }), `Убрал: ${jobs.length}.`);
   } else if (d.del) { if (confirm(T("Удалить ответ?"))) act(() => api("/api/answers", { key: d.del, delete: true }), "Удалил."); }
   else if (d.cvdel) { if (confirm(T(`Удалить ${d.cvdel}?`))) act(() => api("/api/cv", { name: d.cvdel, delete: true }), "Удалил."); }
   else if (d.gmail) act(() => api("/api/gmail", { action: d.gmail }), "Открываю браузер: дай согласие на чтение почты.");
