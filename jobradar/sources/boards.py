@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import threading
 import urllib.parse
 import time
@@ -403,6 +404,26 @@ def dou(want) -> list[dict]:
     return out
 
 
+def realworkfromanywhere(want) -> list[dict]:
+    """Удалёнка из любой страны. XML у них бывает битым, поэтому разбираем по блокам, а не парсером."""
+    raw = http_get("https://www.realworkfromanywhere.com/rss.xml")
+    raw = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+
+    def tag(block, name):
+        m = re.search(rf"<{name}[^>]*>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</{name}>", block, re.S)
+        return html.unescape(m.group(1)).strip() if m else ""
+
+    out = []
+    for block in re.findall(r"<item>(.*?)</item>", raw, re.S):
+        title, _, company = tag(block, "title").rpartition(" at ")
+        link = tag(block, "link")
+        if not title or not link or not want(title.strip()):
+            continue
+        out.append(job(url=link, company=company.strip() or "?", title=title.strip(), source="realworkfromanywhere", location="Remote, Worldwide",
+                       description=html_to_text(tag(block, "description")), posted_at=parse_date(tag(block, "pubDate")), remote=True))
+    return out
+
+
 def jobspresso(want):
     """В ленте есть всё: компания и страна в поле автора («Supabase<br>⚲ United States»), полное описание в content:encoded."""
     out = []
@@ -525,6 +546,7 @@ from jobradar.sources.djinni_mcp import djinni_jobs  # noqa: E402  (без по�
 
 BOARDS["djinni"] = djinni_jobs
 BOARDS["dou"] = dou
+BOARDS["realworkfromanywhere"] = realworkfromanywhere
 
 try:  # Indeed/JobSpy: условия Indeed запрещают скрейпинг, поэтому только по явному "enable_jobspy": true в settings.json
     if load_settings().get("enable_jobspy"):
