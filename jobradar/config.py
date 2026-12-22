@@ -51,6 +51,9 @@ DEFAULT_SETTINGS = {
         "ats": True, "himalayas": True, "remotive": True, "remoteok": True,
         "jobicy": True, "wwr": True, "hn": True, "euremotejobs": True,
     },
+    # реестр компаний на этих системах не обходим (свои компании проверяются всё равно): Workable отвечает 429,
+    # у join и Workday тысячи досок и почти ни одной подходящей удалённой вакансии
+    "skip_ats": ["workable", "join", "workday"],
     "role_keywords_extra": [],
     "lang": "ru",  # язык панели, Telegram и пояснений ИИ: ru, uk, en (меняется переключателем вверху панели)
     "filters": {"level": "open", "roles": [], "custom": "", "exclude": "", "cities": "", "office": False, "c1": False},  # «Фильтры» в панели

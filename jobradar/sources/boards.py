@@ -1,6 +1,7 @@
 """Ремоут-борды: Himalayas, Remotive, RemoteOK, Jobicy, We Work Remotely, euremotejobs."""
 from __future__ import annotations
 
+import html
 import json
 import threading
 import urllib.parse
@@ -380,6 +381,28 @@ def _rss_board(name: str, url: str, want) -> list[dict]:
     return out
 
 
+DOU_FEEDS = ("", "&category=Support", "&category=QA", "&category=Front+End", "&category=Node.js", "&category=Python", "&category=DevOps", "&category=SEO")
+
+
+def dou(want) -> list[dict]:
+    """DOU: удалённые вакансии для начинающих. Заголовок «Роль в Компания, $800–1200, Киев, віддалено».
+    Откликаются на самом DOU под своим аккаунтом, поэтому такие вакансии идут в очередь «подай на сайте»."""
+    out, seen = [], set()
+    for extra in DOU_FEEDS:
+        for it in _rss("https://jobs.dou.ua/vacancies/feeds/?exp=0-1&remote" + extra):
+            link = (it.findtext("link") or "").split("?")[0]
+            raw = html.unescape(it.findtext("title") or "").replace("\xa0", " ").strip()
+            title, _, rest = raw.partition(" в ")
+            if not link or link in seen or not rest or not want(title.strip()):
+                continue
+            seen.add(link)
+            parts = [p.strip() for p in rest.split(", ")]
+            money = next((p for p in parts[1:] if "$" in p), "")
+            out.append(job(url=link, company=parts[0], title=title.strip(), source="dou", location="Remote, Ukraine", salary=money or None,
+                           description=html_to_text(it.findtext("description")), posted_at=parse_date(it.findtext("pubDate")), remote=True))
+    return out
+
+
 def jobspresso(want):
     """В ленте есть всё: компания и страна в поле автора («Supabase<br>⚲ United States»), полное описание в content:encoded."""
     out = []
@@ -501,6 +524,7 @@ BOARDS.update({"jooble": jooble, "careerjet": careerjet})
 from jobradar.sources.djinni_mcp import djinni_jobs  # noqa: E402  (без подключения Djinni возвращает [])
 
 BOARDS["djinni"] = djinni_jobs
+BOARDS["dou"] = dou
 
 try:  # Indeed/JobSpy: условия Indeed запрещают скрейпинг, поэтому только по явному "enable_jobspy": true в settings.json
     if load_settings().get("enable_jobspy"):

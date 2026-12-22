@@ -205,7 +205,8 @@ _AGGREGATORS = ("jooble.", "careerjet.", "adzuna.", "himalayas.app", "remotive."
 
 
 _AGG_EXTRA = ("jobspresso.", "remotefirstjobs.", "nodesk.", "vuejobs.", "golangprojects.", "cryptocurrencyjobs.", "landing.jobs", "authenticjobs.",
-              "devitjobs.", "python.org", "jobleads.", "talent.com", "ziprecruiter.", "learn4good.", "whatjobs.", "jobgether.", "bebee.", "jobrapido.")
+              "devitjobs.", "python.org", "jobleads.", "talent.com", "ziprecruiter.", "learn4good.", "whatjobs.", "jobgether.", "bebee.", "jobrapido.",
+              "jobs.dou.ua")  # на DOU отклик только под своим аккаунтом: анкету сами не заполняем
 
 
 def is_aggregator(url: str | None) -> bool:

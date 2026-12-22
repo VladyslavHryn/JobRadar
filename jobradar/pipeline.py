@@ -136,6 +136,8 @@ def _discover_bg() -> None:
         uafriendly.resolve_boards()
         from jobradar.sources.discover_ats import discover_ats_slice
         discover_ats_slice()
+        from jobradar.sources import anywhereroles
+        anywhereroles.harvest()
     except Exception as e:
         log.warning("discover: %s", e)
 

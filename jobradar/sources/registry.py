@@ -12,11 +12,13 @@ import glob
 import json
 import logging
 import random
+import re
 import threading
 import time
 from pathlib import Path
 
 from jobradar import db
+from jobradar.config import load_settings
 from jobradar.config import DATA
 from jobradar.util import STOP, atomic_write_text, bind_cancel
 
@@ -74,11 +76,17 @@ def sync(own=None) -> int:
         return con.total_changes - before
 
 
+def _wanted() -> str:
+    """Условие SQL: свои компании всегда, из общего реестра всё, кроме систем из skip_ats."""
+    skip = ",".join(f"'{a}'" for a in load_settings().get("skip_ats") or [] if re.fullmatch(r"[a-z_]+", str(a)))
+    return f"(origin='own' OR ats NOT IN ({skip}))" if skip else "1=1"
+
+
 def due(limit: int | None = None, now: float | None = None, kinds=None) -> list[dict]:
     """Просроченные доски: горячие, потом ни разу не проверенные, потом самые давние. Внутри срока сначала ATS с автоформой."""
     now = now or time.time()
     form = ",".join(f"'{a}'" for a in WITH_FORM)
-    q = (f"SELECT ats, slug, tier, etag, last_match, fails, origin FROM boards WHERE next_check<=? "
+    q = (f"SELECT ats, slug, tier, etag, last_match, fails, origin FROM boards WHERE next_check<=? AND {_wanted()} "
          f"ORDER BY CASE WHEN tier='hot' THEN 0 WHEN origin='own' THEN 1 WHEN ats IN ({form}) THEN 2 ELSE 3 END, next_check LIMIT ?")
     with db.db() as con:
         return [dict(r) for r in con.execute(q, (now, limit or -1)) if not kinds or r["ats"] in kinds]
@@ -223,6 +231,6 @@ def coverage() -> dict:
     """Для панели: сколько компаний всего, проверено за 3 дня, горячих, мёртвых."""
     now = time.time()
     with db.db() as con:
-        r = con.execute("SELECT COUNT(*) total, SUM(last_check>=?) fresh, SUM(tier='hot') hot, SUM(tier='dead') dead, SUM(next_check<=?) due FROM boards",
+        r = con.execute("SELECT COUNT(*) total, SUM(last_check>=?) fresh, SUM(tier='hot') hot, SUM(tier='dead') dead, SUM(next_check<=?) due FROM boards WHERE " + _wanted(),
                         (now - 3 * DAY, now)).fetchone()
     return {k: r[k] or 0 for k in r.keys()}
