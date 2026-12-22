@@ -361,7 +361,8 @@ def requeue_filtered(days: int = 14) -> dict:
             "AND COALESCE(status_reason,'') NOT LIKE 'ИИ:%' AND COALESCE(status_reason,'') NOT LIKE '%уже подано%' "
             "AND COALESCE(status_reason,'') NOT LIKE 'компания%' AND COALESCE(status_reason,'') NOT LIKE 'оригинал%' "
             "AND COALESCE(status_reason,'') NOT LIKE 'мусорный%' AND COALESCE(status_reason,'') NOT LIKE '%закрыт%' "
-            "AND found_at >= ? AND COALESCE(description,'')<>''",
+            # описание отсеянных обрезано до 3000 знаков: требование из конца текста уже не увидеть, такие не возвращаем
+            "AND found_at >= ? AND COALESCE(description,'')<>'' AND length(description) < 3000",
             ((datetime.now(timezone.utc) - timedelta(days=days)).isoformat(),)).fetchall()]
         for d in rows:
             res["scanned"] += 1
