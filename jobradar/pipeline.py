@@ -297,6 +297,26 @@ def reset_stuck_filling(minutes: int = 30) -> int:
     return n
 
 
+def preview_filters(chosen: dict, sample: int = 3000) -> dict:
+    """«Что изменится»: прогнать случайную выборку вакансий за неделю по нынешним и по новым правилам. Ничего не меняет."""
+    from jobradar.filter import prefs
+    s = load_settings()
+    since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    with db.db() as con:
+        total = con.execute("SELECT COUNT(*) FROM jobs WHERE found_at >= ?", (since,)).fetchone()[0]
+        rows = [dict(r) for r in con.execute("SELECT * FROM jobs WHERE found_at >= ? ORDER BY random() LIMIT ?", (since, sample))]
+
+    def passes() -> list[dict]:
+        return [r for r in rows if filters.check(dict(r), s.get("max_age_days", 30), s.get("relaxed_location", True))[0]]
+    now = {r["id"] for r in passes()}
+    with prefs.trial(chosen):
+        new = passes()
+    scale = total / len(rows) if rows else 0
+    added = [r for r in new if r["id"] not in now]
+    return {"now": round(len(now) * scale), "new": round(len(new) * scale),
+            "examples": [f"{r['title']} | {r['company']} | {r['location'] or ''}"[:120] for r in added[:6]]}
+
+
 def requeue_filtered(days: int = 14) -> dict:
     """Отсеянные эвристиками вакансии прогнать через свежие правила: прошедшие вернуть в unchecked (на ИИ-проверку).
     Не трогаем: ИИ-отказы («ИИ: …»), tracker, поданные из таблицы."""

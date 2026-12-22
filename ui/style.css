@@ -178,3 +178,8 @@ details.card > p { margin: 10px 0 12px; }
 .filters .block { display: grid; gap: 4px; color: var(--dim); margin-bottom: 12px; }
 .filters .block input { color: var(--text); }
 .funnel li { grid-template-columns: minmax(100px, 160px) 1fr 70px 44px; }
+.filters .block input[type=number] { max-width: 120px; }
+.filters .rule { width: 100%; }
+.filters .rule > select { flex: 0 0 auto; }
+.filters textarea { color: var(--text); }
+.filters .preview:empty { display: none; }

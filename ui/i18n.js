@@ -455,6 +455,56 @@ JobRadar: нужен код из письма|JobRadar: потрібен код 
 Удалённо из Украины|Віддалено з України|Remote from Ukraine
 роль не из выбранных|роль не з вибраних|role not selected
 нет прямого признака джуна|немає прямої ознаки джуна|not explicitly junior
+Не IT|Не IT|Non-IT
+Электроника и радио|Електроніка та радіо|Electronics and radio
+Экономика, финансы, бухгалтерия|Економіка, фінанси, бухгалтерія|Economics, finance, accounting
+Маркетинг и контент|Маркетинг і контент|Marketing and content
+Дизайн|Дизайн|Design
+Операции, проекты, HR, логистика|Операції, проєкти, HR, логістика|Operations, projects, HR, logistics
+Электроника|Електроніка|Electronics
+Экономика|Економіка|Economics
+Маркетинг|Маркетинг|Marketing
+Операции|Операції|Operations
+Свои должности|Свої посади|Custom titles
+Свои названия должностей, через запятую (на английском и украинском)|Свої назви посад, через кому (англійською та українською)|Your own job titles, comma separated (English and Ukrainian)
+Ничего не отмечено и поле пустое: все IT-роли.|Нічого не позначено і поле порожнє: усі IT-ролі.|Nothing ticked and the field empty: all IT roles.
+Города, где готов на офис или гибрид, через запятую (пусто: только удалённо; «Україна»: любой город)|Міста, де готовий на офіс або гібрид, через кому (порожньо: лише віддалено; «Україна»: будь-яке місто)|Cities where office or hybrid is fine, comma separated (empty: remote only; "Україна": any city)
+Слова, с которыми вакансию не брать, через запятую|Слова, з якими вакансію не брати, через кому|Words that exclude a job, comma separated
+Не старше, дней|Не старші, днів|Not older than, days
+стоп-слово в названии: {}|стоп-слово в назві: {}|excluded word in title: {}
+Сеньорные должности|Сеньйорні посади|Senior positions
+Руководящие должности|Керівні посади|Management positions
+Уровень выше джуна в названии (middle, II, consultant)|Рівень вище джуна в назві (middle, II, consultant)|Above junior in the title (middle, II, consultant)
+Требования опыта в тексте|Вимоги досвіду в тексті|Experience requirements in the text
+Офис и гибрид (кроме своих городов)|Офіс і гібрид (крім своїх міст)|Office and hybrid (except your cities)
+Вакансии только для других стран|Вакансії лише для інших країн|Jobs for other countries only
+Нужно гражданство или допуск другой страны|Потрібне громадянство або допуск іншої країни|Requires another citizenship or clearance
+Английский C1 и выше|Англійська C1 і вище|English C1 and above
+Другие языки (немецкий, польский и т. д.)|Інші мови (німецька, польська тощо)|Other languages (German, Polish etc.)
+Не IT (кроме выбранных направлений)|Не IT (крім вибраних напрямів)|Non-IT (except chosen fields)
+Разметка данных и микрозадачи|Розмітка даних і мікрозадачі|Data labelling and micro tasks
+Студенческие программы одной страны|Студентські програми однієї країни|Single-country student programmes
+Платное «обучение с трудоустройством»|Платне «навчання з працевлаштуванням»|Paid "training with placement"
+Не брать|Не брати|Exclude
+Брать только если есть|Брати лише якщо є|Only if contains
+Брать всегда|Брати завжди|Always take
+в названии|у назві|in title
+в тексте|у тексті|in text
+в компании|у компанії|in company
+в месте|у місці|in location
+слова через запятую или /регулярное выражение/|слова через кому або /регулярний вираз/|comma separated words or /regular expression/
+слова|слова|words
+Что отсеивать (сними галочку, чтобы такие брать)|Що відсіювати (зніми галочку, щоб такі брати)|What to filter out (untick to keep such jobs)
+Свои правила|Свої правила|Your own rules
+Пожелания своими словами (их читает ИИ)|Побажання своїми словами (їх читає ШІ)|Wishes in your own words (read by the AI)
+Например: только продуктовые компании, без казино и крипты, интересен embedded|Наприклад: лише продуктові компанії, без казино і крипти, цікавить embedded|For example: product companies only, no casino or crypto, interested in embedded
+Отбирать мягче: если сомневается, откликаться|Відбирати м’якше: якщо сумнівається, відгукуватися|Be lenient: apply when in doubt
+Посмотреть, что изменится|Подивитися, що зміниться|Preview changes
+Считаю по вакансиям за неделю…|Рахую по вакансіях за тиждень…|Counting over last week's jobs…
+Прошло бы правила за неделю: примерно {}, сейчас {}.|Пройшло б правила за тиждень: приблизно {}, зараз {}.|Would pass the rules per week: about {}, now {}.
+Добавились бы, например:|Додалися б, наприклад:|Would be added, for example:
+своё правило: не брать {}|своє правило: не брати {}|own rule: exclude {}
+своё правило: нет обязательных слов|своє правило: немає обов’язкових слів|own rule: required words missing
 `;
 
 const EXACT = new Map(), PATTERNS = [];

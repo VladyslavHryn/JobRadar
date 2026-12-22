@@ -14,7 +14,7 @@ from jobradar.i18n import ai_reasons
 from jobradar.outbox import apply_email, can_send
 from jobradar.profile import answers_bank
 
-SETTINGS_UI = ("background_search", "tailor_cv", "telegram_enabled", "windows_toast", "autoapply_after_search", "daily_limit", "headless", "lang", "ai_provider", "filters", "filters_done", "blocked_companies")
+SETTINGS_UI = ("background_search", "tailor_cv", "telegram_enabled", "windows_toast", "autoapply_after_search", "daily_limit", "headless", "lang", "ai_provider", "filters", "filters_done", "blocked_companies", "max_age_days")
 CODE_REASON = "нужен код из письма"
 
 
@@ -36,7 +36,7 @@ def today(task: dict) -> dict:
     alerts = [r for r in mail.replies(50) if r["kind"] in ("test", "interview") and r["message_id"] not in done_replies][:5]
     from jobradar.apply import live
     return {"task": task, "run": run_feed(task.get("started")) if task.get("running") else None, "windows": live.snapshot(), "last": {**json.loads(last["stats"]), "at": last["finished"]} if last else None, "sent_week": week,
-            "sent_today": day, "ready": ready, "setup": setup_missing(load_profile()), "filters_done": load_settings()["filters_done"], "filters": load_settings()["filters"], "blocked": load_settings()["blocked_companies"], "pulse": pulse(_submitted()), "alerts": alerts, "queue_count": len(my_queue()["items"]), "coverage": registry.coverage()}
+            "sent_today": day, "ready": ready, "setup": setup_missing(load_profile()), "filters_done": load_settings()["filters_done"], "filters": load_settings()["filters"], "blocked": load_settings()["blocked_companies"], "max_age": load_settings()["max_age_days"], "pulse": pulse(_submitted()), "alerts": alerts, "queue_count": len(my_queue()["items"]), "coverage": registry.coverage()}
 
 
 def run_feed(started: float | None) -> dict | None:
@@ -127,7 +127,8 @@ _GROUPS = ((r"^ии:", "ИИ решил, что не подходит"), (r"по
 
 _ANSWERED = ("rejected", "interview", "test", "offer")
 _GOOD = ("interview", "test", "offer")
-_ROLES = {"dev": "Разработка", "qa": "Тестирование", "support": "Поддержка", "ops": "Админ и DevOps", "seo": "SEO", "data": "Данные"}
+_ROLES = {"dev": "Разработка", "qa": "Тестирование", "support": "Поддержка", "ops": "Админ и DevOps", "seo": "SEO", "data": "Данные",
+          "electronics": "Электроника", "economics": "Экономика", "marketing": "Маркетинг", "design": "Дизайн", "operations": "Операции", "custom": "Свои должности"}
 
 
 def _submitted() -> list[dict]:

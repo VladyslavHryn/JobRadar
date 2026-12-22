@@ -52,7 +52,7 @@ DEFAULT_SETTINGS = {
     },
     "role_keywords_extra": [],
     "lang": "ru",  # язык панели, Telegram и пояснений ИИ: ru, uk, en (меняется переключателем вверху панели)
-    "filters": {"level": "open", "roles": [], "office": False, "c1": False},  # «Фильтры» в панели
+    "filters": {"level": "open", "roles": [], "custom": "", "exclude": "", "cities": "", "office": False, "c1": False},  # «Фильтры» в панели
     "filters_done": False,  # опросник уже заполнен
     "blocked_companies": [],  # чёрный список: вакансии этих компаний не собираем и не отправляем (имя без Inc/Ltd)
     "retention_days_shots": 30,  # скриншоты форм (ПДн) старше N дней удаляются; 0 = не чистить

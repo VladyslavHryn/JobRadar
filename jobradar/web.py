@@ -391,6 +391,8 @@ class H(BaseHTTPRequestHandler):
                                               str(b.get("thread_id") or ""), str(b.get("in_reply_to") or ""), bool(b.get("attach_cv")), str(b.get("kind") or "")))
             except (ValueError, RuntimeError, OSError) as e:
                 raise Reject(400, str(e)[:200])
+        elif p == "/api/filters/preview":
+            return self._json(pipeline.preview_filters(b.get("filters") or {}))
         elif p == "/api/question_answer":
             return self._json(question_answer(b))
         elif p == "/api/answers":
@@ -410,6 +412,8 @@ class H(BaseHTTPRequestHandler):
             if "filters" in b:  # правила поменялись: перепроверить отсеянное за две недели, прошедшее уйдёт на проверку ИИ
                 from jobradar.filter import prefs
                 prefs.reset()
+                with db.db() as con:  # иначе компании с тем же списком вакансий ответят «не изменилось», и новые правила их не увидят
+                    con.execute("UPDATE boards SET etag=NULL")
                 submit("Фильтры: перепроверяю отсеянное", pipeline.requeue_filtered)
         elif p == "/api/cv":
             self._cv(b)

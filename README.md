@@ -75,11 +75,18 @@ Press **Save profile**, go to **Today** and press **Find and apply**.
 
 On the first start the main screen asks which jobs you want; you can change it any time in **Profile → Filters**:
 
-- **Roles:** development, QA, support, data, SEO.
+- **Fields:** IT (development, QA, support, data, SEO), electronics and radio, economics and finance, marketing, design, operations.
+- **Your own job titles**, for example `radio engineer, economist`.
 - **Level:** explicit junior only, also jobs with no stated level, or also up to 2 years of experience.
-- Office or hybrid work in your own city (otherwise remote only).
-- Jobs that ask for C1 English.
+- **Cities** where office or hybrid work is fine (empty means remote only).
+- Words that exclude a job, jobs that ask for C1 English, maximum age of a posting.
 - Companies you never want to apply to.
+- **Every built-in rule can be switched off:** senior titles, experience, office, other countries, languages and so on.
+- **Your own rules:** exclude, require or always take by words or a `/regular expression/` in the title, text, company or location.
+- **Wishes in plain words** for the AI, and a lenient mode.
+- **Preview** how many jobs would pass before saving.
+
+Your main CV is uploaded as `dev.pdf`, whatever your profession. Outside IT expect far fewer matches: the sources are international company career pages and remote job boards, not Ukrainian job sites.
 
 ## Gmail (optional)
 

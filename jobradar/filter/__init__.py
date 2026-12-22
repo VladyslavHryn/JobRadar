@@ -210,6 +210,9 @@ POLISH_TEXT = re.compile(r"\b(oraz|jest|się|wymagania|obowiązki|znajomość|do
 
 
 def role_type(title: str) -> str | None:
+    extra = prefs.extra_role(title)
+    if extra:
+        return extra
     if NOT_IT_ENGINEER.search(title):
         return None
     if NON_IT.search(title) and not re.search(r"engineer|developer|software|support|qa|seo", title, re.I):
@@ -234,13 +237,16 @@ def title_candidate(title: str) -> bool:
     """Дешёвый префильтр до загрузки описания."""
     if not title:
         return False
-    if SENIOR.search(title) and not JUNIOR_MANAGER_OK.search(title) and not JUNIOR.search(title):
+    if any(hit for r, hit in prefs.own_rules({"title": title}, "always") if r.get("field") == "title"):
+        return True
+    if prefs.on("senior") and ((SENIOR.search(title) and not JUNIOR_MANAGER_OK.search(title) and not JUNIOR.search(title))
+                               or SENIOR2.search(title)):
         return False
-    if SENIOR2.search(title) or re.search(r"\bhead\b", title, re.I) or HIGH_TITLE.search(title):
+    if prefs.on("manager") and (re.search(r"\bhead\b", title, re.I) or HIGH_TITLE.search(title)):
         return False
-    if NOT_ENTRY_TITLE.search(title) and not JUNIOR.search(title):
+    if prefs.on("level_title") and NOT_ENTRY_TITLE.search(title) and not JUNIOR.search(title):
         return False
-    return bool(role_type(title))
+    return bool(role_type(title)) or not prefs.on("non_it")
 
 
 ENTRY_DESC = re.compile(r"\b(entry[- ]level|new grads?|recent grad(?:uate)?s?|graduates? (?:are )?welcome|"
@@ -317,6 +323,25 @@ UA_PLACE = re.compile(r"\b(ukraine|україна|kyiv|kiev|київ|lviv|kharki
 
 
 def location_ok(location: str, desc: str, remote_flag: bool | None, relaxed: bool = False) -> tuple[bool, str]:
+    """Правила места с учётом выключенных: «только удалённо» и «только моя страна» отключаются по отдельности."""
+    ok, why = _location_rules(location, desc, remote_flag, relaxed)
+    if ok:
+        return ok, why
+    loc = location or ""
+    if why.startswith(("офис", "гибрид", "нет признака удал")):
+        if prefs.on("remote"):
+            return False, why
+        if prefs.on("country") and loc.strip() and not ALLOW_LOC.search(loc):
+            return False, f"локация: {loc[:60]}"
+        return True, ""
+    if prefs.on("country"):
+        return False, why
+    if prefs.on("remote") and not (remote_flag or REMOTE.search(loc) or FULLY_REMOTE.search((desc or "")[:6000])):
+        return False, f"офис без remote: {loc[:60]}"
+    return True, ""
+
+
+def _location_rules(location: str, desc: str, remote_flag: bool | None, relaxed: bool = False) -> tuple[bool, str]:
     loc = location or ""
     head = (desc or "")[:6000]
     if prefs.own_city(loc):  # разрешил офис и гибрид в своём городе
@@ -370,6 +395,8 @@ def location_ok(location: str, desc: str, remote_flag: bool | None, relaxed: boo
 def location_hopeless(location: str, remote_flag=None) -> bool:
     """Отказ по одной строке локации, без описания: конкретный офис, ни remote, ни Европы/мира, ни Украины."""
     loc = location or ""
+    if prefs.own_city(loc):
+        return False
     return bool(loc.strip()) and not (remote_flag or REMOTE.search(loc) or ALLOW_LOC.search(loc) or GENERIC_LOC.search(loc))
 
 
@@ -390,33 +417,49 @@ def _years_limit() -> int:
 def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bool, str]:
     title = j.get("title", "")
     desc = j.get("description", "") or ""
-    if SENIOR.search(title) and not JUNIOR_MANAGER_OK.search(title) and not JUNIOR.search(title):
+    extra = prefs.extra_role(title)  # направление вне обычного IT: правила «не IT» его не касаются
+    if prefs.excluded(title):
+        return False, f"стоп-слово в названии: {prefs.excluded(title)[:30]}"
+    if any(hit for _, hit in prefs.own_rules(j, "always")):  # своё правило «брать всегда»: встроенные не спрашиваем
+        j["_level"], j["_loc_soft"] = "title", False
+        return True, ""
+    for r, hit in prefs.own_rules(j, "block"):
+        if hit:
+            return False, f"своё правило: не брать «{str(r['words'])[:40]}»"
+    need: dict[str, bool] = {}
+    for r, hit in prefs.own_rules(j, "require"):
+        need[r["field"]] = need.get(r["field"], False) or hit
+    if not all(need.values()):
+        return False, "своё правило: нет обязательных слов"
+    if prefs.on("senior") and SENIOR.search(title) and not JUNIOR_MANAGER_OK.search(title) and not JUNIOR.search(title):
         return False, "сеньорный заголовок"
-    if SENIOR2.search(title):
+    if prefs.on("senior") and SENIOR2.search(title):
         return False, "сеньорный заголовок"
-    if HIGH_TITLE.search(title) or (re.search(r"\bmanager\b", title, re.I) and not JUNIOR_MANAGER_OK.search(title)):
+    if prefs.on("manager") and (HIGH_TITLE.search(title) or (re.search(r"\bmanager\b", title, re.I) and not JUNIOR_MANAGER_OK.search(title))):
         return False, "сеньорный/управленческий заголовок"
-    if re.search(r"\(hy(?:brid)?\b|\bhybrid\b|\bon-?site\b", title, re.I) and not prefs.own_city(f"{title} {j.get('location', '')}"):
+    if prefs.on("remote") and re.search(r"\(hy(?:brid)?\b|\bhybrid\b|\bon-?site\b", title, re.I) and not prefs.own_city(f"{title} {j.get('location', '')}"):
         return False, "гибрид/офис в заголовке"
-    if re.search(r"\bco-?op\b|\bwerkstudent|\bworking student\b|\bmasterarbeit|\bbachelorarbeit|\bstage\b.{0,30}\(f/h\)|\balternance\b", title, re.I):
+    if prefs.on("student") and re.search(r"\bco-?op\b|\bwerkstudent|\bworking student\b|\bmasterarbeit|\bbachelorarbeit|\bstage\b.{0,30}\(f/h\)|\balternance\b", title, re.I):
         return False, "студенческая программа одной страны (co-op, Werkstudent, stage)"
-    if re.search(r"\b(?:fire|civil|mechanical|electrical|structural|chemical|hvac|process) engineer|\bleader\b|\bhead\b", title, re.I):
+    if prefs.on("non_it") and not extra and re.search(r"\b(?:fire|civil|mechanical|electrical|structural|chemical|hvac|process) engineer|\bleader\b|\bhead\b", title, re.I):
         return False, "не IT / не джун"
-    if re.search(r"\b(clinical|administrative|accounting|nurs(?:e|ing)|pharma|legal assistant|recruit(?:er|ing))\b", title, re.I):
+    if prefs.on("non_it") and not extra and re.search(r"\b(clinical|administrative|accounting|nurs(?:e|ing)|pharma|legal assistant|recruit(?:er|ing))\b", title, re.I):
         return False, "не IT-роль"
-    if MICRO_TASK.search(title):
+    if prefs.on("micro") and MICRO_TASK.search(title):
         return False, "не IT-разработка (разметка/микро-задачи)"
     rt = role_type(title)
     if not rt:
-        return False, "не IT-роль"
+        if prefs.on("non_it"):
+            return False, "не IT-роль"
+        rt = "other"
     chosen = prefs.get()[0]
-    if chosen["roles"] and ("support" if rt == "ops" else rt) not in chosen["roles"]:
+    if not extra and (chosen["roles"] or chosen["custom"]) and ("support" if rt == "ops" else rt) not in chosen["roles"]:
         return False, "роль не из выбранных"
-    if rt == "support" and SUPPORT_NONIT.search(title) and not SUPPORT_IT_TITLE.search(title) \
+    if prefs.on("non_it") and rt == "support" and SUPPORT_NONIT.search(title) and not SUPPORT_IT_TITLE.search(title) \
             and not SUPPORT_IT_DESC.search(desc[:3000]):
         return False, "не IT (клиентский саппорт без IT-контекста)"
     tail = re.split(r"[,(\-–|]", title)[-1] if re.search(r"[,(\-–|]", title) else ""
-    if tail and COUNTRIES_NOT_UA.search(tail) and not ALLOW_LOC.search(tail):
+    if prefs.on("country") and tail and COUNTRIES_NOT_UA.search(tail) and not ALLOW_LOC.search(tail):
         return False, f"страна в заголовке: {tail.strip()[:40]}"
     ok, why = location_ok(j.get("location", ""), desc, j.get("remote"), relaxed_loc)
     if not ok:
@@ -425,17 +468,17 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
     hint = (j.get("seniority_hint") or "").lower()
     j["_level"] = "title"
     if not JUNIOR.search(title) and "entry" not in hint and "intern" not in hint:
-        if NOT_ENTRY_TITLE.search(title):
+        if prefs.on("level_title") and NOT_ENTRY_TITLE.search(title):
             return False, "уровень выше джуна в заголовке"
         y0 = min_years(desc)
         hard = HARD_LEVEL.search(desc[:8000])
-        if y0 is not None and y0 >= _years_limit():
+        if prefs.on("level_desc") and y0 is not None and y0 >= _years_limit():
             return False, f"опыт {y0}+ лет"
         if y0 is not None:
             j["_level"] = "desc_years"
         elif ENTRY_DESC.search(desc):
             j["_level"] = "desc_words"
-        elif hard and not j.get("_ua_friendly"):
+        elif prefs.on("level_desc") and hard and not j.get("_ua_friendly"):
             return False, f"ищут опытного: «{hard.group(0)[:50]}»"
         elif rt == "support":
             j["_level"] = "support"
@@ -448,26 +491,26 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
     if chosen["level"] == "junior" and j["_level"] in ("desc_none", "desc_exp", "ua_company", "support"):
         return False, "нет прямого признака джуна"
     full = f"{title}\n{clean_text(desc)}"
-    m = not chosen["c1"] and en_high(full)
+    m = prefs.on("english") and en_high(full)
     if m:
         return False, f"английский: «{m.group(0)}»"
     mt = re.search(rf"\b({OTHER_LANGS})(?:\s*\([^)]*\))?\s+(?:language|speaking|speaker|native|translator|linguist)", title, re.I)
-    if mt:
+    if prefs.on("language") and mt:
         return False, f"язык в заголовке: «{mt.group(0)[:40]}»"
-    m = lang_req(full)
+    m = prefs.on("language") and lang_req(full)
     if m:
         return False, f"язык: «{m.group(0)[:50]}»"
-    if len(GERMAN_TEXT.findall(desc[:3000])) >= 12:
+    if prefs.on("language") and len(GERMAN_TEXT.findall(desc[:3000])) >= 12:
         return False, "описание на немецком"
-    if len(POLISH_TEXT.findall(desc[:3000])) >= 8:
+    if prefs.on("language") and len(POLISH_TEXT.findall(desc[:3000])) >= 8:
         return False, "описание на польском"
-    if PAID_PLACEMENT.search(j.get("company") or ""):
+    if prefs.on("paid") and PAID_PLACEMENT.search(j.get("company") or ""):
         return False, "платная программа трудоустройства вместо вакансии (SynergisticIT)"
-    why_res = resident_only(j)
+    why_res = prefs.on("residents") and resident_only(j)
     if why_res:
         return False, why_res
     y = min_years(desc)
-    if y is not None and y >= _years_limit():  # сколько лет уже много, выбирается в «Фильтрах»
+    if prefs.on("level_desc") and y is not None and y >= _years_limit():  # сколько лет уже много, выбирается в «Фильтрах»
         return False, f"опыт {y}+ лет"
     a = age_days(j.get("posted_at"))
     if a is not None:

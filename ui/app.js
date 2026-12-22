@@ -100,7 +100,7 @@ function today(d) {
     ${t.fast && !d.windows.length ? `<p>Открыто окно браузера: ${esc(t.fast.replace(/ #\d+$/, ""))}. Закончи в нём.</p>` : ""}
     ${!busy && l?.problems?.length ? `<p class="bad">${l.problems.map(esc).join("<br>")}</p>` : ""}
     ${d.pulse ? "" : `<p class="card">Чтобы заработали графики, перезапусти JobRadar.</p>`}
-    ${d.filters_done === false ? `<section class="card accent"><h2>Какие вакансии искать</h2>${filtersForm(d.filters, d.blocked)}</section>` : ""}
+    ${d.filters_done === false ? `<section class="card accent"><h2>Какие вакансии искать</h2>${filtersForm(d.filters, d.blocked, d.max_age)}</section>` : ""}
     <div class="tiles">
       ${tile("Сегодня", d.sent_today, "откликов ушло", "#sent")}
       ${tile("Всего", num(u.total), "откликов", "#stats")}
@@ -121,16 +121,57 @@ function today(d) {
 
 /* ---------- Фильтры ---------- */
 const ROLES = [["dev", "Разработка"], ["qa", "Тестирование"], ["support", "Поддержка и админ"], ["data", "Данные"], ["seo", "SEO"]];
+const OTHER = [["electronics", "Электроника и радио"], ["economics", "Экономика, финансы, бухгалтерия"], ["marketing", "Маркетинг и контент"], ["design", "Дизайн"], ["operations", "Операции, проекты, HR, логистика"]];
 const LEVELS = [["junior", "Только где прямо написано junior, intern или без опыта"], ["open", "Ещё и где уровень не указан"], ["two", "Ещё и где просят до 2 лет опыта"]];
-function filtersForm(f = {}, blocked = []) {
+const RULES = [["senior", "Сеньорные должности"], ["manager", "Руководящие должности"], ["level_title", "Уровень выше джуна в названии (middle, II, consultant)"], ["level_desc", "Требования опыта в тексте"],
+  ["remote", "Офис и гибрид (кроме своих городов)"], ["country", "Вакансии только для других стран"], ["residents", "Нужно гражданство или допуск другой страны"], ["english", "Английский C1 и выше"],
+  ["language", "Другие языки (немецкий, польский и т. д.)"], ["non_it", "Не IT (кроме выбранных направлений)"], ["micro", "Разметка данных и микрозадачи"], ["student", "Студенческие программы одной страны"], ["paid", "Платное «обучение с трудоустройством»"]];
+const ACTS = [["block", "Не брать"], ["require", "Брать только если есть"], ["always", "Брать всегда"]];
+const FIELDS = [["title", "в названии"], ["text", "в тексте"], ["company", "в компании"], ["location", "в месте"]];
+let preview = "";
+function ruleRow(r = {}) {
+  const sel = (name, list, v) => `<select name="${name}" aria-label="${name}">${list.map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  return `<div class="row rule">${sel("act", ACTS, r.act || "block")}${sel("field", FIELDS, r.field || "title")}<input name="words" value="${esc(r.words || "")}" placeholder="слова через запятую или /регулярное выражение/" aria-label="слова"></div>`;
+}
+// форма фильтров как объект настроек
+function readFilters(f) {
+  const fd = new FormData(f);
+  const rules = [...f.querySelectorAll(".rule")].map((r) => ({ act: r.querySelector("[name=act]").value, field: r.querySelector("[name=field]").value, words: r.querySelector("[name=words]").value.trim() })).filter((r) => r.words);
+  return { roles: fd.getAll("roles"), level: fd.get("level") || "open", custom: fd.get("custom"), exclude: fd.get("exclude"), cities: fd.get("cities"), office: false, c1: false,
+    off: RULES.map(([k]) => k).filter((k) => !fd.has("rule_" + k)), rules, wishes: String(fd.get("wishes") || "").trim(), soft_ai: fd.has("soft_ai") };
+}
+function filtersForm(f = {}, blocked = [], maxAge = 30) {
   const box = (type, name, value, on, text) => `<label class="check"><input type="${type}" name="${name}" value="${value}" ${on ? "checked" : ""}>${text}</label>`;
+  const roles = (list) => list.map(([k, v]) => box("checkbox", "roles", k, f.roles?.includes(k), v)).join("");
+  const text = (name, value, label, hint) => `<label class="block">${label}<input name="${name}" value="${esc(value)}" placeholder="${hint}"></label>`;
   return `<form class="filters" data-form="filters">
-    <fieldset><legend>Роли (ничего не отмечено: все)</legend>${ROLES.map(([k, v]) => box("checkbox", "roles", k, f.roles?.includes(k), v)).join("")}</fieldset>
+    <fieldset><legend>IT</legend>${roles(ROLES)}</fieldset>
+    <fieldset><legend>Не IT</legend>${roles(OTHER)}</fieldset>
+    ${text("custom", f.custom, "Свои названия должностей, через запятую (на английском и украинском)", "radio engineer, інженер зв'язку, economist")}
+    <p class="dim">Ничего не отмечено и поле пустое: все IT-роли.</p>
     <fieldset class="col"><legend>Уровень</legend>${LEVELS.map(([k, v]) => box("radio", "level", k, (f.level || "open") === k, v)).join("")}</fieldset>
-    <fieldset class="col"><legend>Ещё</legend>${box("checkbox", "office", "1", f.office, "Брать офис и гибрид в моём городе (иначе только удалённо)")}
-      ${box("checkbox", "c1", "1", f.c1, "Брать вакансии, где просят английский C1")}</fieldset>
-    <label class="block">Компании, куда не отправлять, через запятую<input name="blocked" value="${esc((blocked || []).join(", "))}"></label>
-    <button class="main">Сохранить фильтры</button></form>`;
+    ${text("cities", f.cities, "Города, где готов на офис или гибрид, через запятую (пусто: только удалённо; «Україна»: любой город)", "Київ, Львів")}
+    <fieldset class="col"><legend>Что отсеивать (сними галочку, чтобы такие брать)</legend>${RULES.map(([k, v]) => box("checkbox", "rule_" + k, "1", !(f.off || []).includes(k) && !(k === "english" && f.c1), v)).join("")}</fieldset>
+    <fieldset class="col"><legend>Свои правила</legend>${[...(f.rules || []), {}, {}, {}].map(ruleRow).join("")}</fieldset>
+    <label class="block">Пожелания своими словами (их читает ИИ)<textarea name="wishes" rows="3" placeholder="Например: только продуктовые компании, без казино и крипты, интересен embedded">${esc(f.wishes || "")}</textarea></label>
+    <fieldset class="col"><legend>ИИ</legend>${box("checkbox", "soft_ai", "1", f.soft_ai, "Отбирать мягче: если сомневается, откликаться")}</fieldset>
+    ${text("exclude", f.exclude, "Слова, с которыми вакансию не брать, через запятую", "call center, night shift, casino")}
+    ${text("blocked", (blocked || []).join(", "), "Компании, куда не отправлять, через запятую", "")}
+    <label class="block">Не старше, дней<input name="max_age" type="number" min="1" max="120" value="${esc(maxAge)}"></label>
+    <p class="preview" role="status">${preview}</p>
+    <div class="row"><button class="main">Сохранить фильтры</button><button type="button" data-do="preview">Посмотреть, что изменится</button></div></form>`;
+}
+
+async function showPreview(button) {
+  const form = button.closest("form"), out = () => form.querySelector(".preview");
+  button.disabled = true;
+  out().textContent = T("Считаю по вакансиям за неделю…");
+  try {
+    const r = await api("/api/filters/preview", { filters: readFilters(form) });
+    preview = `<b>${T(`Прошло бы правила за неделю: примерно ${num(r.new)}, сейчас ${num(r.now)}.`)}</b>${r.examples.length ? `<br>${T("Добавились бы, например:")}<br>${r.examples.map(esc).join("<br>")}` : ""}`;
+    out().innerHTML = preview;
+  } catch (e) { out().textContent = T(e.message); }
+  button.disabled = false;
 }
 
 /* ---------- Статистика ---------- */
@@ -254,7 +295,7 @@ function profile(d) {
     <h2>Готовые ответы</h2>
     ${open.length ? `<details open><summary>Без ответа: ${open.length}</summary><ul class="list">${open.map(ans).join("")}</ul></details>` : ""}
     <details><summary>С ответом: ${have.length}</summary><ul class="list">${have.map(ans).join("")}</ul></details>
-    <h2>Фильтры</h2>${filtersForm(s.filters, s.blocked_companies)}
+    <h2>Фильтры</h2>${filtersForm(s.filters, s.blocked_companies, s.max_age_days)}
     <h2>ИИ</h2><p class="dim">Отбирает вакансии и пишет ответы. Выбери, что у тебя есть.</p>
     <div class="row"><select data-choice="ai_provider" aria-label="ИИ">${AIS.map(([k, name]) => `<option value="${k}" ${s.ai_provider === k ? "selected" : ""}>${name}</option>`).join("")}</select></div>
     ${d.ai?.[s.ai_provider] ? `<p class="good">Подключён.</p>` : `<p class="bad">Не подключён. ${(AIS.find(([k]) => k === s.ai_provider) || AIS[0])[2]}</p>`}
@@ -306,7 +347,8 @@ const where = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "t
 // Не перерисовываем то, что человек сейчас заполняет.
 const typing = () => { const a = document.activeElement; return page.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox"; };
 const dirty = () => [...page.querySelectorAll("form input:not([type=checkbox]):not([type=radio]), form textarea")].some((e) => e.value !== e.defaultValue)
-  || [...page.querySelectorAll("form.filters input[type=checkbox], form.filters input[type=radio]")].some((e) => e.checked !== e.defaultChecked);
+  || [...page.querySelectorAll("form.filters input[type=checkbox], form.filters input[type=radio]")].some((e) => e.checked !== e.defaultChecked)
+  || [...page.querySelectorAll("form.filters select")].some((e) => !e.options[e.selectedIndex].defaultSelected && [...e.options].some((o) => o.defaultSelected));
 
 // Меняем только то, что изменилось: иначе каждые 1,5 с страница строится заново и анимации дёргаются.
 function morph(from, to) {
@@ -374,6 +416,7 @@ document.addEventListener("click", (e) => {
     api("/api/settings", { lang: d.lang }).catch(() => {}).finally(() => location.reload());
   }
   else if (d.do === "go") act(() => api("/api/go", {}));
+  else if (d.do === "preview") showPreview(b);
   else if (d.do === "stop") act(() => api("/api/stop", {}));
   else if (d.do === "sample_done") act(() => api("/api/sample_done", {}), "Спасибо, следующая проверка через неделю.");
   else if (d.mail) openMail(d.mail, d.ref, b);
@@ -422,7 +465,9 @@ document.addEventListener("submit", (e) => {
   const done = (fn, ok) => act(fn, ok).finally(() => { if (send) send.disabled = false; });
   if (f.dataset.form === "filters") {
     const fd = new FormData(f);
-    done(() => api("/api/settings", { filters: { roles: fd.getAll("roles"), level: fd.get("level") || "open", office: fd.has("office"), c1: fd.has("c1") },
+    preview = "";
+    done(() => api("/api/settings", { filters: readFilters(f),
+      max_age_days: Math.min(120, Math.max(1, Number(fd.get("max_age")) || 30)),
       blocked_companies: String(fd.get("blocked") || "").split(",").map((x) => x.trim()).filter(Boolean), filters_done: true }), "Фильтры сохранены. Отсеянное за две недели перепроверяю.");
   } else if (f.dataset.form === "add") done(async () => { const r = await api("/api/add_url", v); f.reset(); return r; }, (r) => r.message || (r.duplicate ? "Эта вакансия уже есть." : `Добавил: ${r.title}, ${r.company}. Уйдёт в следующий запуск.`));
   else if (f.dataset.form === "answer") done(() => api("/api/question_answer", { fingerprint: f.dataset.id, value: v.value, auto_ok: true }), requeued);
