@@ -377,7 +377,11 @@ def question_queue(con) -> list[dict]:
                     or AI_BAN.search(label) or _SKIP_LABEL.search(label) or answerer.std_key(label) is not None:
                 continue
             opts = [o for o in (f.get("options") or []) if o and o != "…"]
-            fp = fingerprint(label, f.get("type", ""), opts)
+            # группа чекбоксов: форма отдаёт каждый вариант отдельным полем с общим вопросом, это ОДИН вопрос
+            box = f.get("type") == "checkbox" and len(opts) <= 1
+            fp = fingerprint(label, f.get("type", ""), [] if box else opts)
+            if box and fp in groups:
+                groups[fp]["options"] += [o for o in opts if o not in groups[fp]["options"]]
             if fp in seen_fp:
                 continue
             seen_fp.add(fp)

@@ -351,6 +351,10 @@ def _location_rules(location: str, desc: str, remote_flag: bool | None, relaxed:
     if UA_PLACE.search(loc) and not (remote_flag or REMOTE.search(loc) or FULLY_REMOTE.search(head)
                                      or re.search(r"\b(worldwide|anywhere)\b", loc, re.I)):
         return False, f"офис без remote: {loc[:60]}"
+    anywhere_us = re.search(r"(?:United States|\bUSA?|U\.S\.(?:A\.)?)\s*[-–—]\s*(?i:remote)\b|(?i:must (?:reside|be located|be based|live)) (?i:with)?in (?:the )?"
+                            r"(?i:continental )?(?:United States|US\b|U\.S\.|USA\b)", (desc or "")[:8000])
+    if anywhere_us and not STRONG_ALLOW.search(loc):
+        return False, f"локация: «{anywhere_us.group(0)[:60]}»"
     us = re.search(r"\b(?i:remote)\s*[-–—,:(|]\s*(?:US|USA|U\.S\.|United States)(?![\w])(?!\s*(?:or|/|,|and)\s*\w)", head[:300])
     if us and not STRONG_ALLOW.search(loc):
         return False, f"локация: «{us.group(0)}»"

@@ -885,6 +885,10 @@ def from_claude(label: str, ftype: str, options: list[str], job: dict, profile: 
 def answer_field(label: str, ftype: str, options: list[str] | None, job: dict, required: bool = False,
                  max_len: int | None = None, profile: dict | None = None, use_claude: bool = True,
                  ai_banned: bool = False) -> dict:
+    if ftype == "checkbox" and options and len(options) == 1 and options[0].strip() != (label or "").strip():
+        e = bank.find(label)  # один вариант из группы: выбран другой, значит этот просто не ставим
+        if e and e.get("answer") not in (None, "") and bank.match_option(e["answer"], options) is None:
+            return ans("", "skip")
     profile = profile or load_profile()
     if ai_banned:
         use_claude = False  # запрет ИИ в форме: ни один тип поля (select/radio/combobox тоже) не идёт в ИИ
