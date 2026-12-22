@@ -388,7 +388,7 @@ def question_queue(con) -> list[dict]:
             key, _ = canonical_key(label)
             g = groups.get(fp)
             if g is None:
-                g = groups[fp] = {"fingerprint": fp, "key": key, "text": label[:300], "type": f.get("type", ""),
+                g = groups[fp] = {"fingerprint": fp, "key": key, "text": label[:1200], "type": f.get("type", ""),
                                   "options": opts, "jobs": [], "reasons": {}, "company": r["company"]}
             g["jobs"].append((r["job_id"], r["score"] or 0))
             rs = a.get("reason") or ""
@@ -410,7 +410,7 @@ def question_queue(con) -> list[dict]:
     return out
 
 
-def save_question_answer(con, fp: str | None, key: str | None, value, auto_ok=None, question: str = "") -> dict:
+def save_question_answer(con, fp: str | None, key: str | None, value, auto_ok=None, question: str = "", source: str = "human") -> dict:
     """Ответ человека на вопрос из очереди -> банк (source=human). Возвращает что сохранено."""
     if value in (None, "") or (isinstance(value, (list, dict)) and not value):
         raise ValueError("пустой ответ")
@@ -438,7 +438,7 @@ def save_question_answer(con, fp: str | None, key: str | None, value, auto_ok=No
         matched = match_option(value, group["options"])
         if matched is None:  # у вопроса есть список вариантов: ответ вне списка форма не примет, и «ближайший» мы не выбираем
             raise ValueError("ответ не совпал ни с одним вариантом формы: выбери один из вариантов")
-    upsert(key, question, value, kind, source="human", auto_ok=auto_ok)
+    upsert(key, question, value, kind, source=source, auto_ok=auto_ok)
     res = {"key": key, "kind": kind, "auto_ok": bool(auto_ok) if auto_ok is not None else None}
     if matched is not None:
         res["matched_option"] = matched

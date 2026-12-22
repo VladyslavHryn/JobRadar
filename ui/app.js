@@ -218,9 +218,11 @@ function queueItem(i) {
     const o = i.options || [];
     const field = o.length
       ? `<select name="value" required aria-label="Ответ"><option value="">Выбери ответ</option>${o.map((x) => `<option ${x === i.suggest ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`
+      : i.drafted || (i.suggest || "").length > 60 ? `<textarea name="value" required rows="5" aria-label="Ответ">${esc(i.suggest)}</textarea>`
       : `<input name="value" required placeholder="Твой ответ" aria-label="Ответ" value="${esc(i.suggest)}">`;
     return `<li class="job card">${avatar(i.company)}<div class="what"><b>${esc(i.title)}</b>
       <div class="dim">${esc(i.company)}. ${i.legal ? "Юридический вопрос, нужен твой ответ. " : ""}${i.blocked > 1 ? `Ждут вакансий: ${i.blocked}.` : "Ответишь один раз, дальше сам."}</div>
+      ${i.drafted ? `<div class="drafted">Черновик ИИ: проверь и подтверди</div>` : ""}
       <form class="row answer" data-form="answer" data-id="${esc(i.id)}">${field}<button class="main">${i.suggest ? "Подтвердить" : "Ответить"}</button></form></div>
       ${i.jobs?.length ? `<div class="act"><button data-drop="${i.jobs.join(",")}" title="Вопрос пропадёт вместе с вакансией">✕ Убрать</button></div>` : ""}</li>`;
   }
@@ -244,6 +246,7 @@ function queue(d) {
     ${jobs.length ? `<div class="row bar"><label class="check"><input type="checkbox" data-pick="all" ${n && n === jobs.length ? "checked" : ""}>Выбрать всё</label>
       ${n ? `<span class="dim">Выбрано ${n}</span>${canSend ? `<button class="main" data-bulk="send">Откликнуться: ${canSend}</button>` : ""}<button data-bulk="skip">Убрать выбранные</button>` : ""}</div>` : ""}
     ${asked.length ? `<div class="row bar"><button data-drop="${asked.join(",")}">✕ Убрать все вопросы вместе с вакансиями: ${asked.length}</button></div>` : ""}
+    ${d.items.filter((i) => i.drafted).length > 1 ? `<div class="row bar"><button class="main" data-do="confirm_all">Подтвердить все черновики: ${d.items.filter((i) => i.drafted).length}</button><span class="dim">Сначала прочитай их.</span></div>` : ""}
     <ul class="jobs">${d.items.map(queueItem).join("")}</ul>
     ${d.no_form.length ? `<details class="card"><summary>Без формы: ${d.no_form.length}</summary><p class="dim">Подходят, но форму работодателя найти не удалось, есть только объявление на чужом сайте.</p>
       <ul class="jobs">${d.no_form.map((j) => row(j, `${underAccount(j)}<button data-site="${href(j.url)}">Открыть сайт</button>${j.email ? `<button data-mail="apply" data-ref="${j.id}">Подать письмом</button>` : ""}<button data-job="${j.id}" data-act="mark_sent">Я подал</button><button class="link" data-job="${j.id}" data-act="skip">Убрать</button>`)).join("")}</ul></details>` : ""}
@@ -345,6 +348,7 @@ function profile(d) {
     <h2>Telegram</h2>
     ${tg.configured ? sw("telegram_enabled", "Присылать итоги, вопросы и приглашения, принимать команды") : `<p class="dim">Создай бота у @BotFather, впиши токен в файл .env рядом с программой (TELEGRAM_BOT_TOKEN=…), напиши боту /start и запусти telegram-setup.bat.</p>`}
     <h2>Работа программы</h2>
+    ${sw("autopilot", "Автопилот: без подтверждений, ИИ сам отвечает на вопросы и отправляет")}
     ${sw("show_browser", "Показывать окно браузера во время отклика")}
     ${sw("background_search", "Искать вакансии, пока программа открыта")}
     ${sw("autoapply_after_search", "Отправлять отклики и по расписанию, а не только по кнопке")}
@@ -508,6 +512,13 @@ document.addEventListener("click", (e) => {
     if (!confirm(T(`Убрать из очереди: ${ids.length}?`))) return;
     act(() => api("/api/bulk", { ids, action: "skip" }), `Убрал: ${ids.length}.`);
   } else if (d.djinniJob) { line = []; lineSize = 0; openDjinni(d.djinniJob, b); }
+  else if (d.do === "confirm_all") {
+    // берём то, что сейчас в полях: правки человека тоже
+    const list = data.items.filter((i) => i.drafted).map((i) => ({ fingerprint: i.id, value: page.querySelector(`form[data-id="${i.id}"] [name=value]`)?.value.trim() })).filter((x) => x.value && !/\[[^\]]{2,80}\]/.test(x.value));
+    if (!list.length || !confirm(T(`Подтвердить все черновики: ${list.length}?`))) return;
+    b.disabled = true;
+    act(async () => { let ok = 0; for (const x of list) { try { await api("/api/question_answer", { ...x, auto_ok: true }); ok++; } catch { /* вопрос уже закрыт */ } } return ok; }, (ok) => `Сохранено ответов: ${ok}.`);
+  }
   else if (d.do === "apply_all") applyMany(data.items.filter((i) => i.kind === "job" && CAN.includes(i.action)));
   else if (d.mcp) act(() => api("/api/mcp", { server: d.mcp, action: d.action }), d.action === "connect" ? "Открываю страницу площадки в браузере: разреши доступ." : "Отключил.");
   else if (d.account) act(() => api("/api/account", { site: d.account, action: d.action }), d.action === "connect" ? "Открываю окно. Войди сам и закрой его." : "Выхожу.");

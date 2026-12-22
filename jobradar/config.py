@@ -40,6 +40,7 @@ DEFAULT_SETTINGS = {
     "codex_effort": "medium",
     "claude_model": "claude-sonnet-5-5",
     "claude_effort": "medium",
+    "autopilot": False,  # без подтверждений: ответы ИИ принимаются сами, сомнительные вакансии отправляются, расписание тоже шлёт
     "autoapply_after_search": False,  # расписание: True = само отправляет, False = только собирает; кнопка в панели отправляет всегда
     "tailor_cv": True,  # подправлять резюме под вакансию (только факты из настоящего резюме)
     "enable_jobspy": False,  # Indeed/JobSpy: условия Indeed запрещают скрейпинг, по умолчанию выключено

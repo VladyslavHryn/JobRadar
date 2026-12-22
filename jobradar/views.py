@@ -13,8 +13,9 @@ from jobradar.config import CV_DIR, load_facts, load_profile, load_settings
 from jobradar.i18n import ai_reasons
 from jobradar.outbox import apply_email, can_send
 from jobradar.profile import answers_bank
+from jobradar.profile.drafts import drafts as draft_answers
 
-SETTINGS_UI = ("background_search", "tailor_cv", "telegram_enabled", "windows_toast", "autoapply_after_search", "daily_limit", "headless", "lang", "ai_provider", "filters", "filters_done", "blocked_companies", "max_age_days")
+SETTINGS_UI = ("autopilot", "background_search", "tailor_cv", "telegram_enabled", "windows_toast", "autoapply_after_search", "daily_limit", "headless", "lang", "ai_provider", "filters", "filters_done", "blocked_companies", "max_age_days")
 CODE_REASON = "нужен код из письма"
 
 
@@ -116,13 +117,18 @@ def my_queue() -> dict:
             act = "site"
         items.append({"kind": "job", "id": j["id"], "title": j["title"], "company": j["company"] if j["company"] not in ("?", "Company") else "Компания не указана",
                       "location": j["location"], "url": j["url"], "action": "djinni" if mcp.djinni_id(j["url"]) and mcp.connected("djinni") else act, "email": apply_email(j["description"]), "account": signed(j["url"]), "why": why, "date": (j["posted_at"] or j["found_at"] or "")[:10]})
+    written = draft_answers(qs)
     questions = [{"kind": "question", "id": q["fingerprint"], "title": q["text"], "company": q["example_company"], "options": q["options"],
-                  "blocked": q["blocked_jobs"], "jobs": q["job_ids"], "legal": q["risk"] == "legal", "suggest": q["suggest"]} for q in qs]
+                  "blocked": q["blocked_jobs"], "jobs": q["job_ids"], "legal": q["risk"] == "legal", "suggest": q["suggest"] or written.get(q["fingerprint"], ""),
+                  "drafted": not q["suggest"] and q["fingerprint"] in written} for q in qs]
     for j in no_form:
         j["account"] = signed(j["url"])
         j["email"] = apply_email(j.pop("description", ""))
+    auto = load_settings()["autopilot"]
+    if auto:  # «нажал, но сайт не подтвердил»: уже считается поданным, спрашивать не о чем
+        items = [i for i in items if i["action"] != "mark_sent"]
     codes = [i for i in items if i["action"] == "code"]
-    checked = sample()
+    checked = [] if auto else sample()
     ai_reasons(items + checked)  # старые объяснения ИИ на языке панели
     return {"items": codes + questions + [i for i in items if i["action"] != "code"], "no_form": no_form, "sample": checked}
 

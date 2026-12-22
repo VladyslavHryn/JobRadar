@@ -552,7 +552,16 @@ def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90) ->
     tried: set = set()
 
     def apply_ready():
-        return step("Отклики", lambda: autoapply(progress, mode="auto", tried=tried)) if apply else None
+        if not apply:
+            return None
+        from jobradar.profile.drafts import settle
+        step("Ответы на вопросы", settle)
+        out = step("Отклики", lambda: autoapply(progress, mode="auto", tried=tried))
+        back = step("Ответы на вопросы", settle)  # вопросы, которые всплыли в только что открытых формах
+        if back:
+            tried.difference_update(back)
+            out = _merge_apply(out, step("Отклики", lambda: autoapply(progress, mode="auto", tried=tried)))
+        return out
     first = step("Отбор", lambda: check_new(progress)) or {}
     ap = apply_ready()
     free.set()

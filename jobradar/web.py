@@ -409,7 +409,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/go":
             start_go()
         elif p == "/api/daily":  # планировщик: отправляет, только если это включено в настройках
-            start_go(bool(load_settings().get("autoapply_after_search")))
+            start_go(bool(load_settings().get("autoapply_after_search") or load_settings().get("autopilot")))
         elif p == "/api/stop":
             stop_all()
         elif p == "/api/add_url":
