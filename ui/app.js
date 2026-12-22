@@ -222,6 +222,7 @@ function queueItem(i) {
       : `<input name="value" required placeholder="Твой ответ" aria-label="Ответ" value="${esc(i.suggest)}">`;
     return `<li class="job card">${avatar(i.company)}<div class="what"><b>${esc(i.title)}</b>
       <div class="dim">${esc(i.company)}. ${i.legal ? "Юридический вопрос, нужен твой ответ. " : ""}${i.blocked > 1 ? `Ждут вакансий: ${i.blocked}.` : "Ответишь один раз, дальше сам."}</div>
+      ${i.forms?.length ? `<div class="dim">Открыть форму: ${i.forms.map((f) => out(f.url, f.title)).join(" · ")}</div>` : ""}
       ${i.drafted ? `<div class="drafted">Черновик ИИ: проверь и подтверди</div>` : ""}
       <form class="row answer" data-form="answer" data-id="${esc(i.id)}">${field}<button class="main">${i.suggest ? "Подтвердить" : "Ответить"}</button></form></div>
       ${i.jobs?.length ? `<div class="act"><button data-drop="${i.jobs.join(",")}" title="Вопрос пропадёт вместе с вакансией">✕ Убрать</button></div>` : ""}</li>`;

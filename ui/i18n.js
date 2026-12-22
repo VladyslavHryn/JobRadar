@@ -554,6 +554,7 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 Сохранено ответов: {}.|Збережено відповідей: {}.|Answers saved: {}.
 Автопилот: без подтверждений, ИИ сам отвечает на вопросы и отправляет|Автопілот: без підтверджень, ШІ сам відповідає на питання і надсилає|Autopilot: no confirmations, AI answers the questions and sends
 отклик на DOU под твоим аккаунтом|відгук на DOU під твоїм акаунтом|apply on DOU with your account
+Открыть форму:|Відкрити форму:|Open the form:
 `;
 
 const EXACT = new Map(), PATTERNS = [];

@@ -118,8 +118,11 @@ def my_queue() -> dict:
         items.append({"kind": "job", "id": j["id"], "title": j["title"], "company": j["company"] if j["company"] not in ("?", "Company") else "Компания не указана",
                       "location": j["location"], "url": j["url"], "action": "djinni" if mcp.djinni_id(j["url"]) and mcp.connected("djinni") else act, "email": apply_email(j["description"]), "account": signed(j["url"]), "why": why, "date": (j["posted_at"] or j["found_at"] or "")[:10]})
     written = draft_answers(qs)
+    with db.db() as con:  # чтобы из вопроса можно было открыть саму анкету
+        forms = {r["id"]: {"title": r["title"], "url": r["url"]} for r in con.execute(
+            f"SELECT id, title, COALESCE(NULLIF(apply_url,''), url) url FROM jobs WHERE id IN ({','.join('?' * len(asked))})", list(asked))}
     questions = [{"kind": "question", "id": q["fingerprint"], "title": q["text"], "company": q["example_company"], "options": q["options"],
-                  "blocked": q["blocked_jobs"], "jobs": q["job_ids"], "legal": q["risk"] == "legal", "suggest": q["suggest"] or written.get(q["fingerprint"], ""),
+                  "blocked": q["blocked_jobs"], "jobs": q["job_ids"], "forms": [forms[x] for x in q["job_ids"] if x in forms][:3], "legal": q["risk"] == "legal", "suggest": q["suggest"] or written.get(q["fingerprint"], ""),
                   "drafted": not q["suggest"] and q["fingerprint"] in written} for q in qs]
     for j in no_form:
         j["account"] = signed(j["url"])
