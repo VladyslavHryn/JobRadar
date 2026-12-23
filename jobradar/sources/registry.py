@@ -29,8 +29,8 @@ SUPPORTED = ("greenhouse", "lever", "ashby", "workable", "smartrecruiters", "rec
 WITH_FORM = ("greenhouse", "ashby", "lever", "lever_eu", "workable", "recruitee", "breezy", "personio", "teamtailor", "bamboohr", "smartrecruiters", "jazzhr", "join")
 
 DAY = 86400
-INTERVAL = {"hot": DAY / 12,  # горячие каждые 2 часа (было 19 ч): джуновские вакансии уходят за сутки, а 700 запросов с ETag почти бесплатны
-             "normal": 2.5 * DAY, "empty": 3 * DAY}
+INTERVAL = {"hot": DAY / 24,  # горячие каждый час (было 19 ч): джуновские вакансии уходят за сутки, а 700 запросов с ETag почти бесплатны
+             "normal": DAY, "empty": 3 * DAY}
 HOT_KEEP = 21 * DAY          # сколько доска остаётся «горячей» после последней подходящей вакансии
 DEAD_STEPS = (10 * DAY, 30 * DAY)
 ERROR_STEPS = (3 * 3600, 12 * 3600, DAY, 3 * DAY)

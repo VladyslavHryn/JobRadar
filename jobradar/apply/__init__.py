@@ -529,6 +529,8 @@ def _apply_job(job: dict, mode: str = "fill", headed: bool | None = None, force:
             return {"app_id": None, "status": "submitted", "blockers": ["уже подано на эту роль"], "url": job.get("url")}
         if mode == "auto" and not force and con.execute(
                 "SELECT 1 FROM applications WHERE job_id=? AND notes LIKE ?", (job["id"], CLICK_MARK + "%")).fetchone():
+            # иначе вакансия вечно висит «к отправке» и человеку её не показывают
+            db.set_job_status(con, job["id"], "unconfirmed", "прервано после нажатия отправки: проверь вручную")
             return {"app_id": None, "status": "unconfirmed", "url": job.get("url"),
                     "blockers": ["кнопка отправки уже нажималась, исход не подтверждён: проверь вручную"]}
         # атомарный захват: двое (автоотклик и клик пользователя) не заполняют одну вакансию одновременно

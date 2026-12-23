@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from jobradar import db, filter as filters, telegram as notify
 from jobradar.config import load_env, load_profile, load_settings
 from jobradar.filter import scoring
-from jobradar.sources import fetch_all, registry, uafriendly
+from jobradar.sources import BOARDS, fetch_all, registry, uafriendly
 from jobradar.util import check_public_url, STOP, norm_company, now_iso
 
 log = logging.getLogger("jobradar")
@@ -251,6 +251,35 @@ def settle_forms() -> int:
 
 
 AGG_EVERY = 30 * 60  # сайты вакансий (агрегаторы) медленные: опрашиваем не чаще раза в полчаса, в основном из фона
+
+
+FAST_EVERY, FAST_SOURCES = 10 * 60, 3  # лучшие сайты вакансий: отдельно и чаще остальных
+
+
+def best_sources() -> list[str]:
+    """Сайты вакансий, давшие больше всего откликов и подходящих вакансий. Пока истории нет: те, где больше junior."""
+    off = load_settings().get("sources") or {}
+    with db.db() as con:
+        got = dict(con.execute("SELECT source, COUNT(*) FROM jobs WHERE status IN ('submitted','queued','link_only','review','unconfirmed') "
+                               "GROUP BY source").fetchall())
+    names = [n for n in BOARDS if off.get(n, True)]
+    start = ("djinni", "dou", "himalayas")
+    return sorted(names, key=lambda n: (-got.get(n, 0), start.index(n) if n in start else len(start)))[:FAST_SOURCES]
+
+
+def fast_due() -> bool:
+    return time.time() - float(db.kv_get("fast_at", 0) or 0) >= FAST_EVERY
+
+
+def fast_only() -> dict:
+    """Частый опрос лучших источников. Отдельно от остальных: в общем заходе они не успевали ответить и пропадали."""
+    load_env()
+    ingest = Ingest(load_settings(), load_profile())
+    db.kv_set("fast_at", time.time())
+    best = best_sources()
+    only = {**{n: n in best for n in BOARDS}, "hn": False, "ats": False}
+    fstats = fetch_all(filters.title_candidate, only, FAST_SOURCES, 240, None, ingest, True)[1]
+    return {"sources": best, "new": ingest.new, "passed": ingest.passed, "errors": fstats.get("errors") or {}}
 
 
 def aggregators_due() -> bool:
@@ -529,6 +558,8 @@ def summary(res: dict) -> str:
         parts.append(f"вопросов к тебе {res['questions']}")
     if res.get("waiting"):
         parts.append(f"ждут тебя {res['waiting']}")
+    if res.get("all_read"):
+        parts.append("все сайты недавно прочитаны: загляни через несколько часов")
     return ("Остановлено. " if res.get("stopped") else "") + ", ".join(parts)
 
 
@@ -631,6 +662,8 @@ def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90) ->
                "waiting": con.execute(f"SELECT COUNT(*) FROM jobs WHERE status IN ({','.join('?' * len(WAITING))})", WAITING).fetchone()[0],
                "questions": sum(1 for q in question_queue(con) if not q["done"]),
                "apply": ap, "problems": problems, "stopped": STOP.is_set()}
+        # нули после недавнего запуска без объяснения читаются как поломка
+        res["all_read"] = not res["new"] and (st.get("boards") or {}).get("asked") == 0
         res["text"] = summary(res)
         con.execute("INSERT INTO runs(kind,started,finished,stats) VALUES('go',?,?,?)", (started, now_iso(), json.dumps(res, ensure_ascii=False)))
     step("Уведомление", lambda: notify.run_summary(res), always=True)

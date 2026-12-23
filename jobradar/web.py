@@ -623,6 +623,8 @@ def background_search() -> None:
         try:
             if load_settings().get("background_search", True) and not busy():
                 registry.sync()
+                if pipeline.fast_due():
+                    pipeline.fast_only()
                 if registry.coverage()["due"]:
                     pipeline.crawl_only(stop=busy)
                 if pipeline.aggregators_due() and not busy():
