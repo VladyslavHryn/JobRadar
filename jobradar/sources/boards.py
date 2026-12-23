@@ -1,4 +1,4 @@
-"""Ремоут-борды: Himalayas, Remotive, RemoteOK, Jobicy, We Work Remotely, euremotejobs."""
+"""Ремоут-борды: Himalayas, RemoteOK, Jobicy, We Work Remotely, euremotejobs."""
 from __future__ import annotations
 
 import html
@@ -86,23 +86,6 @@ def himalayas(want) -> list[dict]:
 
     with ThreadPoolExecutor(HIMALAYAS_WORKERS) as ex:
         list(ex.map(run, sweeps))
-    return out
-
-
-def remotive(want) -> list[dict]:
-    out = []
-    for cat in ("software-dev", "qa", "customer-support", "devops", "data", "marketing"):
-        try:
-            data = get_json(f"https://remotive.com/api/remote-jobs?category={cat}&limit=300")
-        except HttpError:
-            continue
-        for j in data.get("jobs", []):
-            if not want(j.get("title", "")):
-                continue
-            out.append(job(url=j["url"], company=j.get("company_name"), title=j.get("title"), source="remotive",
-                           location=f"Remote: {j.get('candidate_required_location') or ''}",
-                           description=html_to_text(j.get("description")), posted_at=parse_date(j.get("publication_date")),
-                           salary=j.get("salary") or None, remote=True))
     return out
 
 
@@ -536,7 +519,7 @@ def devitjobs(want):
 BOARDS = {"workable_search": workable_search, "cryptocurrencyjobs": cryptocurrencyjobs,
           "workingnomads": workingnomads, "arbeitnow": arbeitnow, "hn_jobs": hn_jobs, "landing": landing,
           "nofluff": nofluff, "jobspresso": jobspresso, "nodesk": nodesk, "remotefirstjobs": remotefirstjobs,
-"himalayas": himalayas, "remotive": remotive, "remoteok": remoteok, "jobicy": jobicy, "wwr": wwr,
+"himalayas": himalayas, "remoteok": remoteok, "jobicy": jobicy, "wwr": wwr,
           "euremotejobs": euremotejobs}
 
 from jobradar.sources.apis import careerjet, jooble  # noqa: E402  (без ключа в .env возвращают [])

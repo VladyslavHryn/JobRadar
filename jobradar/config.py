@@ -49,7 +49,7 @@ DEFAULT_SETTINGS = {
     "telegram_enabled": False,
     "windows_toast": True,
     "sources": {
-        "ats": True, "himalayas": True, "remotive": True, "remoteok": True,
+        "ats": True, "himalayas": True, "remoteok": True,
         "jobicy": True, "wwr": True, "hn": True, "euremotejobs": True,
     },
     # реестр компаний на этих системах не обходим (свои компании проверяются всё равно): Workable отвечает 429,
