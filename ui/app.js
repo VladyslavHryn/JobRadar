@@ -211,9 +211,11 @@ function row(j, actions, extra = "", check = "") {
 // вошёл на сайте вакансии: открыть её под своим аккаунтом в окне программы
 function underAccount(j) {
   if (!j.account) return "";
-  const open = `<button class="main" data-job="${j.id}" data-act="browse">Открыть под аккаунтом ${esc(j.account.name)}</button>`;
+  const open = `<button class="main" data-job="${j.id}" data-act="browse">Открыть на ${esc(j.account.name)}</button>`;
   return j.account.fill ? `${open}<button data-job="${j.id}" data-act="open">Заполнить анкету</button>` : open;
 }
+// DOU запрещает автоматические отклики: программа только пишет письмо, вставляет и отправляет человек
+const douLetter = (j) => (/^https:\/\/jobs\.dou\.ua\//.test(j.url || "") ? `<button data-mail="copy" data-ref="${j.id}">Написать письмо</button>` : "");
 function queueItem(i) {
   if (i.kind === "question") {
     const o = i.options || [];
@@ -235,7 +237,8 @@ function queueItem(i) {
   const mine = i.action === "site" || i.action === "open" || i.action === "djinni" ? `<button data-job="${i.id}" data-act="mark_sent">Я уже подал</button>` : "";
   const mail = i.email ? `<button data-mail="apply" data-ref="${i.id}">Подать письмом</button>` : "";
   const acc = underAccount(i);
-  return row(i, `${dj}${acc}${main}${mail}${mine}<button class="link" data-job="${i.id}" data-act="skip">Убрать</button>`, reason(i.why) + code,
+  // одна главная кнопка на карточку: есть вход на площадке или отклик Djinni, значит «Открыть сайт» не нужна
+  return row(i, `${dj || acc}${dj || (acc && i.action === "site") ? "" : main}${douLetter(i)}${mail}${mine}<button class="link" data-job="${i.id}" data-act="skip">Убрать</button>`, reason(i.why) + code,
     `<input type="checkbox" data-pick="${i.id}" ${picked.has(i.id) ? "checked" : ""} aria-label="Выбрать: ${esc(i.title)}">`).replace('class="job"', 'class="job card"');
 }
 function queue(d) {
@@ -251,7 +254,7 @@ function queue(d) {
     ${d.items.filter((i) => i.drafted).length > 1 ? `<div class="row bar"><button class="main" data-do="confirm_all">Подтвердить все черновики: ${d.items.filter((i) => i.drafted).length}</button><span class="dim">Сначала прочитай их.</span></div>` : ""}
     <ul class="jobs">${d.items.map(queueItem).join("")}</ul>
     ${d.no_form.length ? `<details class="card"><summary>Без формы: ${d.no_form.length}</summary><p class="dim">Подходят, но форму работодателя найти не удалось, есть только объявление на чужом сайте.</p>
-      <ul class="jobs">${d.no_form.map((j) => row(j, `${underAccount(j)}<button data-site="${href(j.url)}">Открыть сайт</button>${j.email ? `<button data-mail="apply" data-ref="${j.id}">Подать письмом</button>` : ""}<button data-job="${j.id}" data-act="mark_sent">Я подал</button><button class="link" data-job="${j.id}" data-act="skip">Убрать</button>`)).join("")}</ul></details>` : ""}
+      <ul class="jobs">${d.no_form.map((j) => row(j, `${underAccount(j) || `<button data-site="${href(j.url)}">Открыть сайт</button>`}${douLetter(j)}${j.email ? `<button data-mail="apply" data-ref="${j.id}">Подать письмом</button>` : ""}<button data-job="${j.id}" data-act="mark_sent">Я подал</button><button class="link" data-job="${j.id}" data-act="skip">Убрать</button>`)).join("")}</ul></details>` : ""}
     ${d.sample.length ? `<details class="card"><summary>Проверь фильтр: ${d.sample.length} отсеянных за неделю</summary><p class="dim">Если что-то выброшено зря, верни. По этим отметкам правлю правила.</p>
       <ul class="jobs">${d.sample.map((j) => row(j, `<button data-job="${j.id}" data-act="misfilter">Вернуть</button>`, reason(j.why))).join("")}</ul>
       <button class="main" data-do="sample_done">Остальное верно</button></details>` : ""}`;
@@ -363,6 +366,7 @@ let letter = null;
 // Окно отклика на Djinni: то же окно письма, но без адреса и с вопросами работодателя
 function djinniMode(on, extra = "") {
   box.querySelectorAll("[name=to], [name=subject], [name=cv]").forEach((e) => (e.closest("label").hidden = on));
+  box.querySelector("[data-send]").textContent = T("Отправить");
   box.querySelector(".extra").innerHTML = extra;
   localize(box.querySelector(".extra"));
 }
@@ -395,8 +399,11 @@ async function openMail(kind, ref, button) {
   button.disabled = true;
   say("Пишу черновик, это до минуты…");
   try {
-    letter = await api("/api/mail/draft", { kind, ref });
-    djinniMode(false);
+    const copy = kind === "copy";
+    letter = await api("/api/mail/draft", { kind: copy ? "apply" : kind, ref });
+    if (copy) letter.kind = "copy";
+    djinniMode(copy);
+    if (copy) box.querySelector("[data-send]").textContent = T("Скопировать");
     line = []; lineSize = 0;
     box.querySelector(".count").textContent = "";
     box.querySelector("[data-skip]").hidden = true;
@@ -404,7 +411,7 @@ async function openMail(kind, ref, button) {
     box.querySelector("[name=subject]").value = letter.subject;
     box.querySelector("[name=body]").value = letter.body;
     box.querySelector("[name=cv]").checked = letter.attach_cv;
-    box.querySelector(".hint").textContent = T(letter.note || "Прочитай перед отправкой: письмо уйдёт с твоей почты и отозвать его нельзя.");
+    box.querySelector(".hint").textContent = T(copy ? (letter.body && "Прочитай, скопируй и вставь в форму отклика на DOU сам.") || letter.note : letter.note || "Прочитай перед отправкой: письмо уйдёт с твоей почты и отозвать его нельзя.");
     note.textContent = "";
     box.showModal();
   } catch (e) { say(e.message); }
@@ -416,6 +423,14 @@ box.querySelector("[data-skip]").addEventListener("click", nextInLine);
 box.querySelector("[data-send]").addEventListener("click", async (e) => {
   const v = (n) => box.querySelector(`[name=${n}]`);
   e.target.disabled = true;
+  if (letter.kind === "copy") {
+    try {
+      await navigator.clipboard.writeText(v("body").value);
+      box.close(); say("Письмо скопировано.");
+    } catch { v("body").select(); box.querySelector(".hint").textContent = T("Не получилось скопировать: нажми Ctrl+C."); }
+    e.target.disabled = false;
+    return;
+  }
   if (letter.kind === "djinni") {
     try {
       await api("/api/djinni/apply", { job_id: letter.job_id, body: v("body").value, cv_id: v("cv_id")?.value, salary: v("salary")?.value,

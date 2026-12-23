@@ -158,7 +158,7 @@ details .job { padding: 14px 0; border-top: 1px solid var(--line); }
 .why { display: flex; gap: 8px; align-items: baseline; margin: 6px 0 0; color: var(--dim); font-size: 14px; }
 .tag { flex: none; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid currentColor; }
 .t-0 { color: var(--warn); } .t-1 { color: var(--bad); } .t-2 { color: var(--accent); } .t-3 { color: var(--dim); }
-.job .act { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; max-width: 340px; }
+.job .act { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; max-width: 520px; }
 details.card { margin-top: 0; padding-top: 16px; }
 details.card > summary { font-weight: 600; }
 details.card > p { margin: 10px 0 12px; }

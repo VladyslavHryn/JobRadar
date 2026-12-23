@@ -512,7 +512,7 @@ JobRadar: нужен код из письма|JobRadar: потрібен код 
 Войти|Увійти|Sign in
 Войти заново|Увійти заново|Sign in again
 Выйти|Вийти|Sign out
-Открыть под аккаунтом {}|Відкрити під акаунтом {}|Open with your {} account
+Открыть на {}|Відкрити на {}|Open on {}
 Заполнить анкету|Заповнити анкету|Fill in the form
 Открываю окно. Войди сам и закрой его.|Відкриваю вікно. Увійди сам і закрий його.|Opening a window. Sign in and close it.
 Выхожу.|Виходжу.|Signing out.
@@ -557,6 +557,11 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 Открыть форму:|Відкрити форму:|Open the form:
 Откликов в одну компанию, не больше (0: без лимита)|Відгуків в одну компанію, не більше (0: без ліміту)|Applications per company, at most (0: no limit)
 в эту компанию уже хватит откликов|у цю компанію вже досить відгуків|enough applications to this company
+Написать письмо|Написати лист|Write a letter
+Скопировать|Скопіювати|Copy
+Письмо скопировано.|Лист скопійовано.|Letter copied.
+Не получилось скопировать: нажми Ctrl+C.|Не вдалося скопіювати: натисни Ctrl+C.|Could not copy: press Ctrl+C.
+Прочитай, скопируй и вставь в форму отклика на DOU сам.|Прочитай, скопіюй і встав у форму відгуку на DOU сам.|Read it, copy it and paste it into the DOU application form yourself.
 `;
 
 const EXACT = new Map(), PATTERNS = [];

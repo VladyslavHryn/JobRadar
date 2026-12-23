@@ -14,7 +14,7 @@ SITES = {
     "linkedin": ("LinkedIn", "https://www.linkedin.com/login", ("linkedin.com",), False),
     "indeed": ("Indeed", "https://secure.indeed.com/auth", ("indeed.com",), False),
     "djinni": ("Djinni", "https://djinni.co/login", ("djinni.co",), True),
-    "dou": ("DOU", "https://jobs.dou.ua/", ("dou.ua",), True),
+    "dou": ("DOU", "https://jobs.dou.ua/", ("dou.ua",), False),  # DOU запрещает автоматические отклики: анкету не заполняем
     "workua": ("Work.ua", "https://www.work.ua/jobseeker/login/", ("work.ua",), True),
     "robotaua": ("robota.ua", "https://robota.ua/", ("robota.ua", "rabota.ua"), True),
     "himalayas": ("Himalayas", "https://himalayas.app/login", ("himalayas.app",), True),

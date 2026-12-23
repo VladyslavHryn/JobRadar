@@ -29,7 +29,8 @@ SUCCESS_URL = re.compile(r"confirm|thank|success|submitted|applied|/done", re.I)
 
 
 # Какое резюме под какой заголовок: первое совпадение. Файла нет в cv/: берём dev.pdf.
-CV_BY_TITLE = (("seo", r"\bseo\b|link ?build|affiliate"), ("qa", r"\bqa\b|quality assurance|\btest(?:er|ing)\b|sdet"),
+CV_BY_TITLE = (("seo", r"\bseo\b|link ?build|affiliate"), ("gamedev", r"\bunity\b|game ?dev|gameplay|game (?:developer|programmer)"),
+               ("qa", r"\bqa\b|quality assurance|\btest(?:er|ing)\b|sdet"),
                ("support", r"support|help ?desk|service desk|sys ?admin|system administrator|implementation"),
                ("data", r"\bdata\b|analyst|analytics|\bbi\b"), ("ai", r"\bai\b|automation|prompt|\bllm\b|agent|low[- ]?code|no[- ]?code"),
                ("frontend", r"front[- ]?end|\breact\b|\bui\b|\bux\b|web developer"), ("backend", r"back[- ]?end|python|node\.?js|nestjs|\bapi\b|golang|\bc#|\.net"))
