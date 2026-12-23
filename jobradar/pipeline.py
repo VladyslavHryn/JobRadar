@@ -286,7 +286,7 @@ def aggregators_due() -> bool:
     return time.time() - float(db.kv_get("aggregators_at", 0) or 0) >= AGG_EVERY
 
 
-def gather(progress=None, *, boards_s: float = 240, aggregators: bool = True, force: bool = False) -> dict:
+def gather(progress=None, *, boards_s: float = 240, aggregators: bool = True, force: bool = False, stale: float | None = None) -> dict:
     """Только сбор: доски компаний и (если пора) сайты вакансий. Без ИИ и форм."""
     db.init()
     load_env()  # ключи платных и бесплатных API нужны сборщикам до первого запроса
@@ -301,7 +301,7 @@ def gather(progress=None, *, boards_s: float = 240, aggregators: bool = True, fo
         progress("Собираю вакансии…")
     with cf.ThreadPoolExecutor(2) as ex:
         a = ex.submit(fetch_all, want, {**s.get("sources", {}), "ats": False}, 24, min(240, max(90, boards_s)), None, ingest, force) if aggregators else None
-        b = ex.submit(registry.crawl, want, ingest, progress, boards_s) if s.get("sources", {}).get("ats", True) else None
+        b = ex.submit(registry.crawl, want, ingest, progress, boards_s, **({"stale": stale} if stale else {})) if s.get("sources", {}).get("ats", True) else None
         crawl = {}
         if b:
             try:
@@ -580,7 +580,12 @@ def _merge_apply(a: dict | None, b: dict | None) -> dict | None:
     return out
 
 
-def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90) -> dict:
+PULSE_S = 15          # пока идёт сбор: как часто забирать найденное на проверку
+DEEP_FIT = 200        # долгий поиск проверяет больше вакансий, чем фоновый прогон
+DEEP_S, DEEP_STALE = 10 * 60, 30 * 60  # кнопка поиска: читать до 10 минут, не трогая прочитанное меньше получаса назад
+
+
+def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90, deep: bool = False) -> dict:
     """Кнопка «Найти и откликнуться»: весь путь. Ошибка одного шага не отменяет остальные."""
     db.init()
     STOP.clear()
@@ -606,10 +611,16 @@ def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90) ->
     def gather_progress(msg):
         if free.is_set():
             progress(msg)
-    collector = threading.Thread(target=lambda: gathered.append(step("Поиск", lambda: gather(gather_progress, boards_s=boards_s,
-                                                                                        aggregators=aggregators_due()))), daemon=True)
+    collector = threading.Thread(target=lambda: gathered.append(step("Поиск", lambda: gather(gather_progress, boards_s=DEEP_S if deep else boards_s,
+                                                                                        aggregators=deep or aggregators_due(),
+                                                                                        stale=DEEP_STALE if deep else None))), daemon=True)
     collector.start()
     tried: set = set()
+    budget = DEEP_FIT if deep else FIT_PER_RUN
+
+    def newest_unchecked() -> int:
+        with db.db() as con:
+            return con.execute("SELECT COALESCE(MAX(rowid),0) FROM jobs WHERE status='unchecked'").fetchone()[0]
 
     def apply_ready():
         if not apply:
@@ -622,16 +633,33 @@ def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90) ->
             tried.difference_update(back)
             out = _merge_apply(out, step("Отклики", lambda: autoapply(progress, mode="auto", tried=tried)))
         return out
-    first = step("Отбор", lambda: check_new(progress)) or {}
+    checks: list = []
+
+    def check(links: list[str] | None = None):
+        left = max(0, budget - sum((c.get("fit") or {}).get("checked", 0) for c in checks))
+        out = step("Отбор", lambda: check_new(progress, links or [], left)) or {}
+        checks.append(out)
+        return out
+    seen = newest_unchecked()
+    check()
     ap = apply_ready()
     free.set()
     if collector.is_alive():
         progress("Дособираю новые вакансии…")
+    # Найденное оцениваем и отправляем, не дожидаясь конца сбора: подходящие появляются в панели сразу.
+    while collector.is_alive():
+        collector.join(PULSE_S)
+        if not collector.is_alive() or STOP.is_set() or newest_unchecked() <= seen:
+            continue
+        seen = newest_unchecked()
+        free.clear()
+        check()
+        ap = _merge_apply(ap, apply_ready())
+        free.set()
     collector.join()
     g = gathered[0] if gathered else None
     free.clear()
-    left = max(0, FIT_PER_RUN - (first.get("fit") or {}).get("checked", 0))
-    second = step("Отбор", lambda: check_new(progress, g["ingest"].links if g else [], left)) or {}
+    second = check(g["ingest"].links if g else [])
 
     def closed():
         from jobradar.sources.liveness import sweep
@@ -639,7 +667,7 @@ def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90) ->
         return sweep(progress)["closed"]
     step("Проверка закрытых", closed)
     ap = _merge_apply(ap, apply_ready())
-    yes = sum((x.get("fit") or {}).get("yes", 0) for x in (first, second))
+    yes = sum((x.get("fit") or {}).get("yes", 0) for x in checks)
     st = {"new": g["ingest"].new if g else 0, "fit": {"yes": yes}}
     if g:
         step("Журнал поиска", lambda: _record_search(g, {"fit": second.get("fit"), "forms": second.get("forms")}))

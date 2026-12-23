@@ -45,6 +45,7 @@ function running(d) {
     <ol class="steps">${STEPS.map(([name], i) => `<li class="${i === at ? "now" : ""}">${name}</li>`).join("")}</ol>
     ${m && +m[2] ? `<progress max="${+m[2]}" value="${+m[1]}"></progress>` : `<progress></progress>`}
     ${sec === null ? "" : `<p class="dim">Идёт ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}${r ? `. Новых вакансий: ${r.new}, подходит: ${r.yes}, не подходит: ${r.no}, отправлено: ${r.sent}` : ""}</p>`}
+    ${r?.yes ? `<p><a href="#queue">Открыть «Мою очередь»</a></p>` : ""}
     ${r?.feed.length ? `<ul class="feed">${r.feed.map((e) => { const [word, cls] = MARKS[e.stage + " " + e.outcome] || [e.outcome, "dim"];
       return `<li><span class="${cls}">${word}</span><div><b>${esc(e.title)}</b>, ${esc(e.company)}${cls === "good" || !e.status_reason ? "" : `<div class="dim">${esc(e.status_reason.replace(/^ИИ: /, ""))}</div>`}</div></li>`; }).join("")}</ul>` : ""}`;
 }

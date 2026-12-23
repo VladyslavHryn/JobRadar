@@ -82,11 +82,13 @@ def _wanted() -> str:
     return f"(origin='own' OR ats NOT IN ({skip}))" if skip else "1=1"
 
 
-def due(limit: int | None = None, now: float | None = None, kinds=None) -> list[dict]:
-    """Просроченные доски: горячие, потом ни разу не проверенные, потом самые давние. Внутри срока сначала ATS с автоформой."""
+def due(limit: int | None = None, now: float | None = None, kinds=None, stale: float | None = None) -> list[dict]:
+    """Просроченные доски: горячие, потом ни разу не проверенные, потом самые давние. Внутри срока сначала ATS с автоформой.
+    stale: человек нажал поиск и готов ждать, берём и те компании с вакансиями, что читались больше stale секунд назад."""
     now = now or time.time()
     form = ",".join(f"'{a}'" for a in WITH_FORM)
-    q = (f"SELECT ats, slug, tier, etag, last_match, fails, origin FROM boards WHERE next_check<=? AND {_wanted()} "
+    early = f" OR (tier IN ('hot','normal') AND fails=0 AND last_check<={now - stale:.0f})" if stale else ""
+    q = (f"SELECT ats, slug, tier, etag, last_match, fails, origin FROM boards WHERE (next_check<=?{early}) AND {_wanted()} "
          f"ORDER BY CASE WHEN tier='hot' THEN 0 WHEN origin='own' THEN 1 WHEN ats IN ({form}) THEN 2 ELSE 3 END, next_check LIMIT ?")
     with db.db() as con:
         return [dict(r) for r in con.execute(q, (now, limit or -1)) if not kinds or r["ats"] in kinds]
@@ -150,10 +152,11 @@ class _Etag:
         return e if e and v == FILTER_VERSION else None
 
 
-def crawl(want, on_batch=None, progress=None, deadline_s: float = 240, workers: int = 64, limit: int | None = None, kinds=None, stop=lambda: False) -> dict:
+def crawl(want, on_batch=None, progress=None, deadline_s: float = 240, workers: int = 64, limit: int | None = None, kinds=None, stop=lambda: False,
+          stale: float | None = None) -> dict:
     """Проверить просроченные доски, сколько успеем за deadline_s."""
     from jobradar.sources import FETCHERS, throttle
-    batch = _interleave([r for r in due(limit, kinds=kinds) if r["ats"] in FETCHERS])
+    batch = _interleave([r for r in due(limit, kinds=kinds, stale=stale) if r["ats"] in FETCHERS])
     st = {"asked": len(batch), "answered": 0, "unchanged": 0, "with_jobs": 0, "jobs": 0, "failed": 0, "dead": 0, "per_ats": {}, "links": []}
     if not batch:
         return st
