@@ -214,8 +214,8 @@ function underAccount(j) {
   const open = `<button class="main" data-job="${j.id}" data-act="browse">Открыть на ${esc(j.account.name)}</button>`;
   return j.account.fill ? `${open}<button data-job="${j.id}" data-act="open">Заполнить анкету</button>` : open;
 }
-// DOU запрещает автоматические отклики: программа только пишет письмо, вставляет и отправляет человек
-const douLetter = (j) => (/^https:\/\/jobs\.dou\.ua\//.test(j.url || "") ? `<button data-mail="copy" data-ref="${j.id}">Написать письмо</button>` : "");
+// подать руками (DOU запрещает автоотклики, на Djinni по желанию): программа пишет письмо, вставляет и отправляет человек
+const douLetter = (j) => (/^https:\/\/(jobs\.dou\.ua\/|djinni\.co\/jobs\/)/.test(j.url || "") ? `<button data-mail="copy" data-ref="${j.id}">Написать письмо</button>` : "");
 function queueItem(i) {
   if (i.kind === "question") {
     const o = i.options || [];
@@ -411,7 +411,7 @@ async function openMail(kind, ref, button) {
     box.querySelector("[name=subject]").value = letter.subject;
     box.querySelector("[name=body]").value = letter.body;
     box.querySelector("[name=cv]").checked = letter.attach_cv;
-    box.querySelector(".hint").textContent = T(copy ? (letter.body && "Прочитай, скопируй и вставь в форму отклика на DOU сам.") || letter.note : letter.note || "Прочитай перед отправкой: письмо уйдёт с твоей почты и отозвать его нельзя.");
+    box.querySelector(".hint").textContent = T(copy ? (letter.body && "Прочитай, скопируй и вставь в форму отклика сам.") || letter.note : letter.note || "Прочитай перед отправкой: письмо уйдёт с твоей почты и отозвать его нельзя.");
     note.textContent = "";
     box.showModal();
   } catch (e) { say(e.message); }

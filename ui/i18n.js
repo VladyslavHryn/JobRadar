@@ -561,7 +561,7 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 Скопировать|Скопіювати|Copy
 Письмо скопировано.|Лист скопійовано.|Letter copied.
 Не получилось скопировать: нажми Ctrl+C.|Не вдалося скопіювати: натисни Ctrl+C.|Could not copy: press Ctrl+C.
-Прочитай, скопируй и вставь в форму отклика на DOU сам.|Прочитай, скопіюй і встав у форму відгуку на DOU сам.|Read it, copy it and paste it into the DOU application form yourself.
+Прочитай, скопируй и вставь в форму отклика сам.|Прочитай, скопіюй і встав у форму відгуку сам.|Read it, copy it and paste it into the application form yourself.
 `;
 
 const EXACT = new Map(), PATTERNS = [];
