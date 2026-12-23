@@ -365,7 +365,10 @@ def _rss_board(name: str, url: str, want) -> list[dict]:
     return out
 
 
-DOU_FEEDS = ("", "&category=Support", "&category=QA", "&category=Front+End", "&category=Node.js", "&category=Python", "&category=DevOps", "&category=SEO")
+DOU_FEEDS = ("", "&category=Support", "&category=QA", "&category=Front+End", "&category=Node.js", "&category=Python", "&category=DevOps", "&category=SEO",
+             "&category=.NET", "&category=PHP", "&category=Java", "&category=Android", "&category=iOS%2FmacOS", "&category=Analyst", "&category=Data+Science",
+             "&category=Data+Engineer", "&category=AI%2FML", "&category=Sysadmin", "&category=Golang", "&category=C%2B%2B", "&category=Unity",
+             "&category=Project+Manager", "&category=Design", "&category=Marketing")
 
 
 def dou(want) -> list[dict]:
@@ -373,7 +376,13 @@ def dou(want) -> list[dict]:
     Откликаются на самом DOU под своим аккаунтом, поэтому такие вакансии идут в очередь «подай на сайте»."""
     out, seen = [], set()
     for extra in DOU_FEEDS:
-        for it in _rss("https://jobs.dou.ua/vacancies/feeds/?exp=0-1&remote" + extra):
+        try:
+            items = list(_rss("https://jobs.dou.ua/vacancies/feeds/?exp=0-1&remote" + extra))
+        except Exception:
+            if not extra:
+                raise  # не отвечает сам DOU: это ошибка источника, а не одного раздела
+            continue
+        for it in items:
             link = (it.findtext("link") or "").split("?")[0]
             raw = html.unescape(it.findtext("title") or "").replace("\xa0", " ").strip()
             title, _, rest = raw.partition(" в ")

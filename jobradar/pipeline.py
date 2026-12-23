@@ -551,6 +551,12 @@ def sent_total(con) -> int:
 WAITING = ("link_only", "manual_only", "captcha", "review", "unconfirmed", "failed")
 
 
+def waiting_count(con) -> int:
+    """Сколько вакансий ждут человека. Ровно то, что видно в «Моей очереди»: на автопилоте неподтверждённые там не показываются."""
+    st = [x for x in WAITING if not (x == "unconfirmed" and load_settings().get("autopilot"))]
+    return con.execute(f"SELECT COUNT(*) FROM jobs WHERE status IN ({','.join('?' * len(st))})", st).fetchone()[0]
+
+
 def summary(res: dict) -> str:
     """Итог прогона одной строкой: для панели и Telegram."""
     parts = [f"Отправлено {res['sent']}", f"подходящих найдено {res['found']}", f"новых вакансий {res['new']}"]
@@ -687,7 +693,7 @@ def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90, de
     from jobradar.profile.answers_bank import question_queue
     with db.db() as con:
         res = {"new": st.get("new", 0), "found": (st.get("fit") or {}).get("yes", 0), "sent": sent_total(con) - before,
-               "waiting": con.execute(f"SELECT COUNT(*) FROM jobs WHERE status IN ({','.join('?' * len(WAITING))})", WAITING).fetchone()[0],
+               "waiting": waiting_count(con),
                "questions": sum(1 for q in question_queue(con) if not q["done"]),
                "apply": ap, "problems": problems, "stopped": STOP.is_set()}
         # нули после недавнего запуска без объяснения читаются как поломка
