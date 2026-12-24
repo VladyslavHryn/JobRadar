@@ -217,6 +217,9 @@ _AGG_EXTRA = ("jobspresso.", "remotefirstjobs.", "nodesk.", "vuejobs.", "golangp
               "vibehackers.io", "jobs.dou.ua")  # на DOU отклик только под своим аккаунтом: анкету сами не заполняем
 
 
+BY_CONTACT = ("hn", "forum")  # объявление на форуме: формы нет, человек пишет по контактам из текста
+
+
 def is_aggregator(url: str | None) -> bool:
     """Ссылка ведёт на агрегатор, а не на форму работодателя (доски apply.workable.com не агрегатор)."""
     h = _host(url)

@@ -245,7 +245,7 @@ def settle_forms() -> int:
             elif r["ats"] == "djinni":  # отклик на Djinni отправляет только человек: письмо и ответы он видит заранее
                 if r["status"] == "queued":
                     db.set_job_status(con, r["id"], "link_only", "Djinni: проверь письмо и отправь")
-            elif r["ats"] in ("forum", "hn"):  # формы нет: пишут по контактам из объявления
+            elif r["ats"] in db.BY_CONTACT:  # формы нет: пишут по контактам из объявления
                 if r["status"] == "queued":
                     db.set_job_status(con, r["id"], "link_only", "напиши по контактам из объявления")
             elif r["ats"] in ACCOUNT_ATS:

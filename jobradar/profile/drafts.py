@@ -83,8 +83,8 @@ def settle() -> set[int]:
     if not load_settings().get("autopilot"):
         return set()
     with db.db() as con:  # «ИИ не уверен»: не спрашиваем, отправляем (ссылки агрегаторов сами не подать)
-        unsure = [r for r in con.execute("SELECT id, COALESCE(NULLIF(apply_url,''), url) link FROM jobs WHERE status='link_only' AND status_reason LIKE 'ИИ не уверен%'")
-                  if not db.is_aggregator(r["link"])]
+        unsure = [r for r in con.execute("SELECT id, ats, COALESCE(NULLIF(apply_url,''), url) link FROM jobs WHERE status='link_only' AND status_reason LIKE 'ИИ не уверен%'")
+                  if not db.is_aggregator(r["link"]) and r["ats"] not in db.BY_CONTACT]
         for r in unsure:
             db.set_job_status(con, r["id"], "queued", "автопилот: ИИ сомневался, отправляю")
         qs = [q for q in answers_bank.question_queue(con) if not q["done"]]
