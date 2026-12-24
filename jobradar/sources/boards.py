@@ -19,7 +19,8 @@ QUERIES = ["junior", "intern", "internship", "trainee", "graduate", "entry level
            "developer", "software engineer", "frontend", "backend", "full stack", "qa engineer", "tester",
            "support engineer", "customer support", "python", "javascript", "typescript", "react", "node",
            "php", "data analyst", "seo", "wordpress", "web developer", "automation",
-           "support specialist", "no-code", "n8n", "unity", "content", "link building", "ppc", "ai engineer"]
+           "support specialist", "no-code", "n8n", "unity", "content", "link building", "ppc", "ai engineer",
+           "claude", "LLM", "AI automation", "AI agents", "ai developer", "prompt", "founding engineer"]
 
 
 BOARD_BUDGET = 90  # секунд на один борд: дальше отдаём то, что успели собрать
@@ -31,6 +32,7 @@ def _over(t0: float, budget: int = BOARD_BUDGET) -> bool:
 
 HIMALAYAS_GAP = 1.3     # без ключа сайт даёт около 60 запросов в минуту на всех: идём медленнее, иначе 429 обрезает выдачу
 _himalayas_last = [0.0]
+HIMALAYAS_BUDGET = 190   # меньше общих 240 секунд сбора: иначе обрывали раньше, чем запомнится место в списке слов, и хвост списка не искался
 HIMALAYAS_MIN_NEW = 3   # страница слова, принёсшая <= 2 новых ссылок, останавливает слово: дальше листать нечего
 
 
@@ -45,7 +47,7 @@ def himalayas(want) -> list[dict]:
         throttle.emit_partial(out[sent:])  # общий лимит времени не съест собранное
         sent = len(out)
         for page in range(1, pages + 1):
-            if _over(t0, 240):  # самый полезный борд: даём больше времени
+            if _over(t0, HIMALAYAS_BUDGET):
                 break
             url = "https://himalayas.app/jobs/api/search?" + urllib.parse.urlencode(
                 {**params, "country": "UA", "sort": "recent", "page": page})
@@ -85,7 +87,7 @@ def himalayas(want) -> list[dict]:
         else:
             done += n > 0
             continue
-        if _over(t0, 240):
+        if _over(t0, HIMALAYAS_BUDGET):
             break
         done += n > 0
     rotation.advance("himalayas", QUERIES, done)
@@ -490,18 +492,26 @@ def workable_search(want) -> list[dict]:
     return fresh + [j for j in cache.get("jobs", []) if want(j.get("title", "")) and j.get("url") not in seen]
 
 
+WORKABLE_ROLES = ("python developer", "full stack developer", "frontend developer", "backend developer", "react developer", "software engineer",
+                  "AI engineer", "automation engineer", "integration engineer", "QA engineer", "web developer", "technical support engineer")
+WORKABLE_BUDGET = 200  # 18 запросов по нескольку страниц с паузой; меньше общих 240 секунд сбора, иначе всё пропадёт
+
+
 def _workable_live(want) -> tuple[list[dict], bool]:
-    """Общий поиск Workable (jobs.workable.com): всё с локацией Украина + remote по джуновским словам.
+    """Общий поиск Workable (jobs.workable.com): всё с локацией Украина, remote по джуновским словам и свежие remote по ролям.
     Возвращает (вакансии, полный_ли_обход): 429, таймаут бюджета и отмена делают обход неполным."""
     t0 = time.time()
     out, seen = [], set()
     complete = True
-    sweeps = [{"location": "Ukraine"}] + [{"query": q, "workplace": "remote"} for q in
+    # day_range считает сайт: без него обход уходил в вакансии старше месяца и не укладывался в срок
+    sweeps = [{"location": "Ukraine"}] + [{"query": q, "workplace": "remote", "day_range": 14} for q in
               ("junior", "intern", "trainee", "graduate", "entry level")]
+    # Роли без слова junior: уровень часто назван только в тексте. Окно короче, обход каждые 6 часов
+    sweeps += [{"query": q, "workplace": "remote", "day_range": 4} for q in WORKABLE_ROLES]
     for params in sweeps:
         token = None
         for _ in range(25):
-            if _over(t0):
+            if _over(t0, WORKABLE_BUDGET):
                 return out, False
             q = dict(params, **({"pageToken": token} if token else {}))
             try:
@@ -511,7 +521,7 @@ def _workable_live(want) -> tuple[list[dict], bool]:
                     return out, False  # блок: не долбим дальше
                 complete = False
                 break
-            time.sleep(1.5)
+            time.sleep(1.0)
             for j in data.get("jobs", []):
                 url = j.get("url") or ""
                 if not url or url in seen or not want(j.get("title", "")):
@@ -568,6 +578,9 @@ from jobradar.sources.djinni_mcp import djinni_jobs  # noqa: E402  (без по�
 BOARDS["djinni"] = djinni_jobs
 BOARDS["dou"] = dou
 BOARDS["realworkfromanywhere"] = realworkfromanywhere
+from jobradar.sources.community import n8n_jobs, vibehackers  # noqa: E402
+
+BOARDS.update({"n8n_jobs": n8n_jobs, "vibehackers": vibehackers})
 
 try:  # Indeed/JobSpy: условия Indeed запрещают скрейпинг, поэтому только по явному "enable_jobspy": true в settings.json
     if load_settings().get("enable_jobspy"):

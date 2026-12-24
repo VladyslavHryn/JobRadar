@@ -111,8 +111,8 @@ def busy() -> bool:
         return bool(STATE["running"] or STATE["queue"])
 
 
-def start_go(send: bool = True, deep: bool = False) -> bool:
-    return submit("Поиск и отклики" if send else "Поиск", lambda: pipeline.run(progress, apply=send, deep=deep))
+def start_go(send: bool = True, deep: bool = False, scheduled: bool = False) -> bool:
+    return submit("Поиск и отклики" if send else "Поиск", lambda: pipeline.run(progress, apply=send, deep=deep, scheduled=scheduled))
 
 
 def stop_all() -> None:
@@ -439,7 +439,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/go":
             start_go(deep=True)  # нажал человек: читаем долго, а не только то, чему подошёл срок
         elif p == "/api/daily":  # планировщик: отправляет, только если это включено в настройках
-            start_go(bool(load_settings().get("autoapply_after_search") or load_settings().get("autopilot")))
+            start_go(bool(load_settings().get("autoapply_after_search") or load_settings().get("autopilot")), scheduled=True)
         elif p == "/api/stop":
             stop_all()
         elif p == "/api/add_url":

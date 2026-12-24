@@ -13,6 +13,9 @@ SUPPORTED_ATS = {"greenhouse", "lever", "ashby", "workable", "breezy", "bamboohr
                  "personio", "recruitee", "teamtailor"}
 
 
+# признаки работы вроде 360dialog: ИИ это инструмент и продукт, а не строчка «мы используем ИИ»
+AI_BUILD = re.compile(r"\b(claude|cursor|copilot|codex|llms?|ai agents?|agentic|mcp|n8n|rag|prompt engineering|openai|anthropic)\b", re.I)
+
 HOT_THRESHOLD_DEFAULT = 65
 
 
@@ -77,9 +80,17 @@ def score(j: dict, profile: dict) -> tuple[int, list[str]]:
     elif lvl == "support":
         total -= 4
         reasons.append("саппорт без уровня −4")
-    if j.get("_loc_soft"):
+    if j.get("_wide"):
+        total += 4
+        reasons.append("одна роль открыта в разных частях света: похоже, нанимают отовсюду +4")
+    elif j.get("_loc_soft"):
         total -= 15
         reasons.append("remote в одной стране Европы: проверь, берут ли из Украины −15")
+
+    built = {m.lower() for m in AI_BUILD.findall(text)}
+    if len(built) >= 2 and lvl not in ("desc_years", "desc_exp") and rt in ("dev", "data", "ai_auto", "nocode", "web", "qa"):
+        total += 12
+        reasons.append(f"строят продукт с ИИ и не требуют лет опыта ({', '.join(sorted(built)[:3])}) +12")
 
     if j.get("_ua_friendly"):
         total += 8

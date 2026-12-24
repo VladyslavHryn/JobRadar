@@ -62,7 +62,7 @@ def today(task: dict) -> dict:
         day = db.sent_today(con, only_auto=False)
     waiting = my_queue()
     done_replies = set(db.kv_get("replies_done", []))  # нажал «Сделано»: больше не напоминаем
-    alerts = [r for r in mail.replies(50) if r["kind"] in ("test", "interview") and r["message_id"] not in done_replies][:5]
+    alerts = [r for r in mail.replies(50) if r["kind"] in mail.ALERT and r["message_id"] not in done_replies][:5]
     from jobradar.apply import live
     return {"task": task, "run": run_feed(task.get("started")) if task.get("running") else None, "windows": live.snapshot(), "last": {**json.loads(last["stats"]), "at": last["finished"]} if last else None, "sent_week": week,
             "sent_today": day, "ready": ready, "setup": setup_missing(load_profile()), "links": links(), "show_browser": not load_settings()["headless"], "filters_done": load_settings()["filters_done"], "filters": load_settings()["filters"], "blocked": load_settings()["blocked_companies"], "max_age": load_settings()["max_age_days"], "per_company": load_settings()["per_company_total"], "pulse": pulse(_submitted()), "alerts": alerts, "queue_count": len(waiting["items"]), "letters_missing": waiting["letters_missing"], "approved": recent("approved", approved), "directions": directions(), "coverage": registry.coverage()}
@@ -300,7 +300,7 @@ _ROLES = {"dev": "Разработка", "qa": "Тестирование", "supp
           "ppc": "PPC и маркетинг-ассистент", "va": "Виртуальный ассистент", "ai_qa": "Контроль качества ИИ и данных (постоянная работа)"}
 
 
-_SOURCES = {"tracker": "Подавал сам", "manual": "Добавил сам", "scrapebadger_google": "Google Jobs", "wwr": "We Work Remotely", "hn": "Hacker News", "dou": "DOU", "workable_search": "Workable"}
+_SOURCES = {"tracker": "Подавал сам", "manual": "Добавил сам", "scrapebadger_google": "Google Jobs", "wwr": "We Work Remotely", "hn": "Hacker News", "dou": "DOU", "n8n_jobs": "Форум n8n", "vibehackers": "Vibehackers", "workable_search": "Workable"}
 
 
 def source_name(s: str | None) -> str:

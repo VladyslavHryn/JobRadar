@@ -126,7 +126,7 @@ function today(d) {
       ${tile("Ответили", u.answered, `из них хорошие: ${u.good}`, "#stats")}
       ${tile("Ждут тебя", d.queue_count, d.queue_count ? "открыть очередь" : "всё сделано", "#queue")}
     </div>
-    ${d.alerts.length ? `<section class="card accent"><h2>Тебе ответили</h2><ul class="list">${d.alerts.map((m) => `<li><div class="what"><b>${esc(m.company)}</b>, ${m.kind === "test" ? "тестовое" : "приглашение"}
+    ${d.alerts.length ? `<section class="card accent"><h2>Тебе ответили</h2><ul class="list">${d.alerts.map((m) => `<li><div class="what"><b>${esc(m.company)}</b>, ${m.kind === "test" ? "тестовое" : m.kind === "question" ? "вопрос" : "приглашение"}
       <div class="dim">${esc(m.subject)}. ${m.deadline ? "Срок: " + esc(m.deadline) : "Срок в письме не указан"}</div></div>
       <div class="act"><button class="main" data-mail="reply" data-ref="${esc(m.message_id)}">Ответить</button> ${out("https://mail.google.com/mail/u/0/#all/" + m.message_id, "Открыть письмо")} <button data-reply="${esc(m.message_id)}">Сделано</button></div></li>`).join("")}</ul></section>` : ""}
     <div class="grid">
@@ -141,7 +141,7 @@ function today(d) {
 /* ---------- Фильтры ---------- */
 const ROLES = [["dev", "Разработка"], ["qa", "Тестирование"], ["support", "Поддержка и админ"], ["data", "Данные"], ["seo", "SEO"]];
 const OTHER = [["electronics", "Электроника и радио"], ["economics", "Экономика, финансы, бухгалтерия"], ["marketing", "Маркетинг и контент"], ["design", "Дизайн"], ["operations", "Операции, проекты, HR, логистика"]];
-const LEVELS = [["junior", "Только где прямо написано junior, intern или без опыта"], ["open", "Ещё и где уровень не указан"], ["two", "Ещё и где просят до 2 лет опыта"]];
+const LEVELS = [["junior", "Только где прямо написано junior, intern или без опыта"], ["mine", "Без опыта, а до года только в разработке и SEO"], ["open", "Ещё и где уровень не указан"], ["two", "Ещё и где просят до 2 лет опыта"]];
 const RULES = [["senior", "Сеньорные должности"], ["manager", "Руководящие должности"], ["level_title", "Уровень выше джуна в названии (middle, II, consultant)"], ["level_desc", "Требования опыта в тексте"],
   ["remote", "Офис и гибрид (кроме своих городов)"], ["country", "Вакансии только для других стран"], ["residents", "Нужно гражданство или допуск другой страны"], ["english", "Английский C1 и выше"],
   ["language", "Другие языки (немецкий, польский и т. д.)"], ["non_it", "Не IT (кроме выбранных направлений)"], ["micro", "Разметка данных и микрозадачи"], ["student", "Студенческие программы одной страны"], ["paid", "Платное «обучение с трудоустройством»"]];

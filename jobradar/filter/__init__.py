@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from jobradar.filter import prefs
+from jobradar.filter import places, prefs
 
 from jobradar.util import age_days
 
@@ -239,7 +239,7 @@ _OUR_YEARS = re.compile(r"\b(?:we have|we've|we bring|(?:company|team|agency|stu
 _YEARS_BEFORE = re.compile(rf"(?:(\d{{1,2}})(?:[.,]\d)?|\b({_NUMW}))\s*\+?\s*$", re.I)
 
 
-def hard_level(desc: str) -> str | None:
+def hard_level(desc: str, rt: str | None = None) -> str | None:
     """Фраза «ищут опытного» или None. Срок цифрой судит min_years: «2+ years» при пороге три года и
     «we have 15 years of experience» здесь уже не повод для отказа."""
     text = desc[:8000]
@@ -249,7 +249,7 @@ def hard_level(desc: str) -> str | None:
         if num:
             n = int(num.group(1)) if num.group(1) else _NUMMAP[num.group(2).lower()]
             pre, post = text[max(0, m.start() - 60):m.start() + at], text[m.start() + at + 5:m.end() + 80]
-            if n < _years_limit() or _OUR_YEARS.search(pre) or _OR_PROOF.search(post) or _PLUS_POST.search(post) \
+            if n < _years_limit(rt) or _OUR_YEARS.search(pre) or _OR_PROOF.search(post) or _PLUS_POST.search(post) \
                     or _TOO_MUCH.search(post) or _NEG_PRE.search(_YEARS_BEFORE.sub("", pre)):
                 continue
         return m.group(0)
@@ -314,6 +314,9 @@ _OR_PROOF = re.compile(r"^[^.;\n]{0,60}?\bor\b(?: an?)?(?: \w+){0,2} (?:portfoli
 _TOO_MUCH = re.compile(r"^.{0,60}?\b(?:won't|will not|cannot|can't|not) be considered\b", re.I | re.S)
 
 
+_OUR_WISHES = re.compile(r"\bour (?:criteria|requirements|expectations|ideal candidate|must[- ]haves?)\b", re.I)
+
+
 def min_years(desc: str) -> int | None:
     best = None
     desc = desc or ""
@@ -326,8 +329,8 @@ def min_years(desc: str) -> int | None:
             continue  # «less than 2 years», «up to 2 years», «не более 2 лет» — не требование
         if _COMPANY_AGE.search(pre[-25:] + " " + ctx[:20]):
             continue
-        sm = list(_SELF_MARK.finditer(pre))
-        if sm and not _CAND_MARK.search(pre[sm[-1].end():]):
+        sm = list(_SELF_MARK.finditer(_OUR_WISHES.sub("", pre)))  # «Our criteria: 1+ years» это про кандидата
+        if sm and not _CAND_MARK.search(_OUR_WISHES.sub("", pre)[sm[-1].end():]):
             continue  # «We have 15 years of experience» — про компанию
         if _PLUS_POST.search(ctx):
             continue  # «3 years is a plus»
@@ -338,9 +341,10 @@ def min_years(desc: str) -> int | None:
         if re.search(r"(?:more than|over)\s*$", pre) and _TOO_MUCH.search(ctx):
             continue  # «candidates with more than 3 years won't be considered» — верхняя граница
         raw = m.group("n").lower()
-        n = _NUMMAP.get(raw) or int(float(raw.replace(",", ".")))
+        n = _NUMMAP.get(raw) or float(raw.replace(",", "."))
         if m.group("unit").lower().startswith(("month", "місяц", "месяц")):
-            n //= 12
+            n /= 12
+        n = 2 if 1 < n < 2 else int(n)  # «1,5 года» это больше года
         if 0 < n < 30:
             best = n if best is None else max(best, n)  # самое строгое требование
     return best
@@ -511,9 +515,15 @@ def title_country(title: str, location: str) -> str | None:
     return tail.strip()
 
 
-def _years_limit() -> int:
-    """С какого требования опыта вакансия не подходит."""
-    return 3 if prefs.get()[0]["level"] == "two" else 2
+_YEAR_OK = ("dev", "seo", "web", "nocode", "gamedev", "ai_auto", "content", "linkbuilding")  # где свой опыт уже есть
+
+
+def _years_limit(rt: str | None = None) -> int:
+    """С какого требования опыта вакансия не подходит. Уровень mine: год только в разработке и SEO, в остальном без опыта."""
+    level = prefs.get()[0]["level"]
+    if level == "mine":
+        return 2 if rt in _YEAR_OK else 1
+    return 3 if level == "two" else 2
 
 
 def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bool, str]:
@@ -568,6 +578,8 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
     if place:
         return False, f"remote только для: {place[:60]}"
     ok, why = location_ok(_open_location(title, j.get("location") or "", desc), desc, j.get("remote"), relaxed_loc)
+    if not ok and why.startswith("remote только") and relaxed_loc and places.open_elsewhere(j):
+        ok, why, j["_wide"] = True, "soft", True  # одна роль сразу в разных частях света: решают ИИ и человек
     if not ok:
         return False, why
     j["_loc_soft"] = why == "soft"
@@ -577,8 +589,8 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
         if prefs.on("level_title") and NOT_ENTRY_TITLE.search(level):
             return False, "уровень выше джуна в заголовке"
         y0 = min_years(desc)
-        hard = hard_level(desc)
-        if prefs.on("level_desc") and y0 is not None and y0 >= _years_limit():
+        hard = hard_level(desc, rt)
+        if prefs.on("level_desc") and y0 is not None and y0 >= _years_limit(rt):
             return False, f"опыт {y0}+ лет"
         if y0 is not None:
             j["_level"] = "desc_years"
@@ -616,7 +628,7 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
     if why_res:
         return False, why_res
     y = min_years(desc)
-    if prefs.on("level_desc") and y is not None and y >= _years_limit():  # сколько лет уже много, выбирается в «Фильтрах»
+    if prefs.on("level_desc") and y is not None and y >= _years_limit(rt):  # сколько лет уже много, выбирается в «Фильтрах»
         return False, f"опыт {y}+ лет"
     a = age_days(j.get("posted_at"))
     if a is not None:

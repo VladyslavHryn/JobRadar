@@ -230,6 +230,10 @@ def prompt_lines() -> str:
     out = []
     if p["level"] == "two":
         out.append("A requirement of up to two years of experience is also level_ok = yes; level_ok = no only for 3+ years, mid, senior or lead.")
+    elif p["level"] == "mine":
+        out.append("A requirement of up to one year of experience is level_ok = yes only in software or web development and in SEO, content or link building (AI and workflow automation with scripts, n8n or LLM agents counts as development). "
+                   "In any other field (support, QA, data, DevOps, administration, analysis and so on) level_ok = no when the posting requires previous experience "
+                   "in that field, even one year or without a number; experience listed only as a plus is fine.")
     elif p["level"] == "junior":
         out.append("level_ok = yes only when the posting itself says it is junior, intern, trainee, entry level or needs no experience.")
     names = [_ROLE_NAMES.get(r) or (FIELDS.get(r) or (r,))[0] for r in p["roles"]]

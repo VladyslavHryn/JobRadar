@@ -97,7 +97,7 @@ def run_summary(res: dict) -> None:
 
 def reply_alert(kind: str, app: dict, subject: str, deadline: str | None, message_id: str) -> None:
     """Приглашение или тестовое: сразу и со сроком."""
-    what = "Тестовое задание" if kind == "test" else "Приглашение"
+    what = {"test": "Тестовое задание", "question": "Вопрос от работодателя"}.get(kind, "Приглашение")
     send(f"{what}: {app['company']}", f"{app.get('title') or ''}\n{subject}\nСрок: {deadline or 'в письме не указан'}",
          [[("Открыть письмо", f"https://mail.google.com/mail/u/0/#all/{message_id}")]])
 

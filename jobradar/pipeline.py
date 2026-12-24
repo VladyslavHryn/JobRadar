@@ -68,6 +68,8 @@ def fit_gate(progress=None, limit: int = FIT_PER_RUN) -> dict:
     Свежие (до 3 дней) первыми, потом по баллам."""
     with db.db() as con:
         todo = [dict(r) for r in con.execute(f"SELECT * FROM jobs WHERE status='unchecked' ORDER BY {FRESH_FIRST}, score DESC LIMIT ?", (limit,))]
+        for j in todo:
+            j["_places"] = db.role_places(con, j["company"], j["title"], j["url"])
     res = {"checked": 0, "yes": 0, "maybe": 0, "no": 0, "waiting": 0}
     with cf.ThreadPoolExecutor(4) as ex:
         futs = {ex.submit(_safe_fit_check, j): j for j in todo}
@@ -108,6 +110,7 @@ class Ingest:
             self.links.append(j.get("apply_url") or "")
         j["role_type"] = filters.role_type(j["title"])
         j["_ua_friendly"] = uafriendly.is_friendly(j["company"])
+        j["_places"] = db.role_places(con, j["company"], j["title"], j["url"])
         ok, why = filters.check(j, self.s.get("max_age_days", 30), self.s.get("relaxed_location", True))
         if ok and db.is_blocked(j):
             ok, why = False, "компания в чёрном списке"
@@ -149,6 +152,7 @@ def recheck_rules(s: dict) -> int:
         for r in con.execute("SELECT * FROM jobs WHERE status='unchecked'").fetchall():
             d = dict(r)
             d["_ua_friendly"] = uafriendly.is_friendly(d["company"])
+            d["_places"] = db.role_places(con, d["company"], d["title"], d["url"])
             ok, why = filters.check(d, s.get("max_age_days", 30), s.get("relaxed_location", True))
             if not ok:
                 db.set_job_status(con, r["id"], "filtered", why)
@@ -224,13 +228,16 @@ def apply_company_limit() -> int:
     return n
 
 
+SAME_COMPANY_WAITING = 3  # одна компания выкладывает десятки похожих ролей: очередь ими не забиваем
+
+
 def settle_forms() -> int:
     """Развести одобренные вакансии: есть форма -> очередь; нужен аккаунт или DOU -> к человеку; только агрегатор -> no_form."""
     apply_company_limit()
     n = 0
     dou = "отклик на DOU под твоим аккаунтом"
     with db.db() as con:
-        for r in con.execute("SELECT id, ats, source, url, apply_url, status, status_reason FROM jobs "
+        for r in con.execute("SELECT id, company, ats, source, url, apply_url, status, status_reason FROM jobs "
                              "WHERE status IN ('queued','link_only') OR (status='no_form' AND source='dou')").fetchall():
             if r["source"] == "dou" and db.is_aggregator(r["apply_url"] or r["url"]):  # на DOU откликаются там же: это не тупик
                 if r["status"] != "link_only":
@@ -238,12 +245,22 @@ def settle_forms() -> int:
             elif r["ats"] == "djinni":  # отклик на Djinni отправляет только человек: письмо и ответы он видит заранее
                 if r["status"] == "queued":
                     db.set_job_status(con, r["id"], "link_only", "Djinni: проверь письмо и отправь")
+            elif r["ats"] in ("forum", "hn"):  # формы нет: пишут по контактам из объявления
+                if r["status"] == "queued":
+                    db.set_job_status(con, r["id"], "link_only", "напиши по контактам из объявления")
             elif r["ats"] in ACCOUNT_ATS:
                 if r["status"] == "queued":
                     db.set_job_status(con, r["id"], "link_only", "нужен аккаунт на сайте работодателя")
             elif r["ats"] in MANUAL_ATS:
                 if r["status"] == "queued":
                     db.set_job_status(con, r["id"], "link_only", "сайт не пускает программу: подай сам, это 2 минуты")
+            elif "//jobs.workable.com/view/" in (r["apply_url"] or r["url"] or ""):  # анкета работодателя прямо на странице, кнопка Apply now
+                waiting = con.execute("SELECT COUNT(*) FROM jobs WHERE company=? AND id<>? AND status='link_only'", (r["company"], r["id"])).fetchone()[0]
+                if waiting >= SAME_COMPANY_WAITING:
+                    db.set_job_status(con, r["id"], "no_form", "в очереди уже есть роли этой компании, начни с них")
+                    n += 1
+                elif r["status"] == "queued":
+                    db.set_job_status(con, r["id"], "link_only", "анкета на странице Workable, кнопка Apply now")
             elif db.is_aggregator(r["apply_url"] or r["url"]) and not (r["status_reason"] or "").startswith("добавил ты"):
                 db.set_job_status(con, r["id"], "no_form", "форма работодателя не найдена, есть только объявление на агрегаторе")
                 n += 1
@@ -557,6 +574,13 @@ def waiting_count(con) -> int:
     return con.execute(f"SELECT COUNT(*) FROM jobs WHERE status IN ({','.join('?' * len(st))})", st).fetchone()[0]
 
 
+def has_news(res: dict, prev: dict) -> bool:
+    """Стоит ли писать об итоге прогона по расписанию. То, о чём уже сказал прошлый прогон, не новость."""
+    old = {p.split(":")[0] for p in prev.get("problems") or []}
+    return bool(res["sent"] or res["found"] or res["questions"] > (prev.get("questions") or 0)
+                or (res.get("ai_down") and not prev.get("ai_down")) or any(p.split(":")[0] not in old for p in res["problems"]))
+
+
 def summary(res: dict) -> str:
     """Итог прогона одной строкой: для панели и Telegram."""
     parts = [f"Отправлено {res['sent']}", f"подходящих найдено {res['found']}", f"новых вакансий {res['new']}"]
@@ -564,6 +588,8 @@ def summary(res: dict) -> str:
         parts.append(f"вопросов к тебе {res['questions']}")
     if res.get("waiting"):
         parts.append(f"ждут тебя {res['waiting']}")
+    if res.get("ai_down"):
+        parts.append(f"ИИ не отвечает (возможно, исчерпан лимит), ждут проверки {res['ai_down']}")
     if res.get("all_read"):
         parts.append("все сайты недавно прочитаны: загляни через несколько часов")
     return ("Остановлено. " if res.get("stopped") else "") + ", ".join(parts)
@@ -591,8 +617,9 @@ DEEP_FIT = 200        # долгий поиск проверяет больше 
 DEEP_S, DEEP_STALE = 10 * 60, 30 * 60  # кнопка поиска: читать до 10 минут, не трогая прочитанное меньше получаса назад
 
 
-def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90, deep: bool = False) -> dict:
-    """Кнопка «Найти и откликнуться»: весь путь. Ошибка одного шага не отменяет остальные."""
+def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90, deep: bool = False, scheduled: bool = False) -> dict:
+    """Кнопка «Найти и откликнуться»: весь путь. Ошибка одного шага не отменяет остальные.
+    scheduled: запустил планировщик, а не человек. Тогда итог приходит, только если есть новости."""
     db.init()
     STOP.clear()
     started = now_iso()
@@ -697,10 +724,14 @@ def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90, de
                "questions": sum(1 for q in question_queue(con) if not q["done"]),
                "apply": ap, "problems": problems, "stopped": STOP.is_set()}
         # нули после недавнего запуска без объяснения читаются как поломка
+        fits = [c.get("fit") or {} for c in checks]
+        res["ai_down"] = 0 if any(f.get("checked") for f in fits) else max((f.get("waiting", 0) for f in fits), default=0)
         res["all_read"] = not res["new"] and (st.get("boards") or {}).get("asked") == 0
         res["text"] = summary(res)
+        last = con.execute("SELECT stats FROM runs WHERE kind='go' ORDER BY id DESC LIMIT 1").fetchone()
         con.execute("INSERT INTO runs(kind,started,finished,stats) VALUES('go',?,?,?)", (started, now_iso(), json.dumps(res, ensure_ascii=False)))
-    step("Уведомление", lambda: notify.run_summary(res), always=True)
+    if not scheduled or has_news(res, json.loads(last["stats"]) if last else {}):
+        step("Уведомление", lambda: notify.run_summary(res), always=True)
     if apply:
         threading.Thread(target=_discover_bg, daemon=True).start()
     return res

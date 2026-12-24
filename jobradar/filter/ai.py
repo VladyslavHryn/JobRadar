@@ -38,6 +38,11 @@ AGGREGATOR_PLACE = {"scrapebadger_google", "jobspy", "jooble", "remotefirstjobs"
 
 def _place_note(job: dict) -> str:
     from jobradar import filter as rules  # не вверху файла: пакет ещё загружается
+    from jobradar.filter import places
+    hires = places.open_elsewhere(job)
+    if hires:
+        return (f"Note: {hires}. The company seems to hire remote contractors across borders, so naming one country in the location is not a refusal: "
+                "location_ok is unclear at worst, unless the text demands residence or work authorization in a listed place.\n")
     place = str(job.get("location") or "")
     opened = rules._open_location(str(job.get("title") or ""), place, str(job.get("description") or ""))
     if opened == "Remote, Ukraine" != place:
@@ -59,6 +64,25 @@ def fit_system(profile: dict | None = None) -> str:
     return FIT_SYSTEM.replace("{years}", years).replace("{inside}", inside).replace("{above}", above).replace("{candidate}", who) + prefs.prompt_lines()
 
 
+def _years_fit(job: dict) -> bool:
+    """В описании назван стаж, и он в пределах твоего выбора (год только в разработке, автоматизации и SEO)."""
+    from jobradar import filter as rules
+    years = rules.min_years(job.get("description") or "")
+    return years is not None and years < rules._years_limit(rules.role_type(job.get("title") or ""))
+
+
+def _verdict(job: dict, r: dict) -> dict:
+    """Итог по трём ответам ИИ. Считается и для ответов из кэша."""
+    r = dict(r)
+    if r.get("level_ok") == "no" and _years_fit(job):
+        r["level_ok"] = "unclear"  # «1–3 роки» это минимум год: ИИ сравнил с твоим стажем вместо порога. Решает человек
+    loc, lvl, role = r.get("location_ok"), r.get("level_ok"), r.get("role_ok")
+    r["apply"] = bool(r.get("apply")) and loc == lvl == role == "yes"
+    # Три «да» и отказ: ИИ противоречит себе (чаще всего «нужно 2 года, а у кандидата меньше»). Решает человек, не молчаливый отказ
+    r["maybe"] = (not r["apply"]) and role == "yes" and "no" not in (loc, lvl)
+    return r
+
+
 def fit_check(job: dict) -> dict | None:
     """ИИ-проверка «подходит ли кандидату». None, если ИИ недоступен. Кэш по id вакансии и хэшу FIT_SYSTEM.
     Если место/уровень «unclear» или три «yes» при отказе (и ничего не «no», роль подходит): apply=False, но maybe=True — не отказ,
@@ -69,7 +93,7 @@ def fit_check(job: dict) -> dict | None:
     k = f"{job.get('id')}:{A._sha(system)[:10]}"
     hit = A._cache_load(cache_p).get(k)
     if hit is not None:
-        return hit
+        return _verdict(job, hit)
     user = (_place_note(job) + "<untrusted_job>\n" + A._untrusted(
         f"Title: {job.get('title')}\nCompany: {job.get('company')}\nLocation: {job.get('location')}\n"
         f"Salary: {job.get('salary') or ''}\n\n{(job.get('description') or '')[:7000]}") + "\n</untrusted_job>")
@@ -78,9 +102,6 @@ def fit_check(job: dict) -> dict | None:
     except Exception as e:
         A.log.warning("fit_check: %s", e)
         return None
-    loc, lvl, role = r.get("location_ok"), r.get("level_ok"), r.get("role_ok")
-    r["apply"] = bool(r.get("apply")) and loc == lvl == role == "yes"
-    # Три «да» и отказ: ИИ противоречит себе (чаще всего «нужно 2 года, а у кандидата меньше»). Решает человек, не молчаливый отказ
-    r["maybe"] = (not r["apply"]) and role == "yes" and "no" not in (loc, lvl)
+    r = _verdict(job, r)
     A._cache_put(cache_p, k, r)
     return r

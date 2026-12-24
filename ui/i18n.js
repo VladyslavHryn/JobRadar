@@ -69,6 +69,7 @@ const DICT = `
 Тебе ответили|Тобі відповіли|You got replies
 , тестовое|, тестове|, test task
 , приглашение|, запрошення|, invitation
+, вопрос|, питання|, question
 {}. Срок: {}|{}. Термін: {}|{}. Deadline: {}
 {}. Срок в письме не указан|{}. Термін у листі не вказано|{}. No deadline in the email
 Ответить|Відповісти|Reply
@@ -268,6 +269,7 @@ const DICT = `
 новых вакансий {}|нових вакансій {}|new jobs {}
 вопросов к тебе {}|питань до тебе {}|questions for you {}
 ждут тебя {}|чекають на тебе {}|waiting for you {}
+ИИ не отвечает (возможно, исчерпан лимит), ждут проверки {}|ШІ не відповідає (можливо, вичерпано ліміт), чекають на перевірку {}|AI is not answering (the limit may be used up), waiting for a check {}
 Остановлено. {}|Зупинено. {}|Stopped. {}
 все сайты недавно прочитаны: загляни через несколько часов|усі сайти нещодавно прочитані: зазирни за кілька годин|all sites were read recently: check back in a few hours
 Собираю вакансии…|Збираю вакансії…|Collecting jobs…
@@ -442,6 +444,7 @@ JobRadar: нужен код из письма|JobRadar: потрібен код 
 Фильтры|Фільтри|Filters
 Поддержка и админ|Підтримка та адмін|Support and admin
 Только где прямо написано junior, intern или без опыта|Лише де прямо написано junior, intern або без досвіду|Only where it says junior, intern or no experience
+Без опыта, а до года только в разработке и SEO|Без досвіду, а до року лише в розробці та SEO|No experience, or up to one year in development and SEO only
 Ещё и где уровень не указан|Ще й де рівень не вказано|Also where no level is stated
 Ещё и где просят до 2 лет опыта|Ще й де просять до 2 років досвіду|Also where up to 2 years are asked
 Роли (ничего не отмечено: все)|Ролі (нічого не позначено: всі)|Roles (none ticked: all)

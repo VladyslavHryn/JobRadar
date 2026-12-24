@@ -214,7 +214,7 @@ _AGGREGATORS = ("jooble.", "careerjet.", "adzuna.", "himalayas.app", "remotive."
 
 _AGG_EXTRA = ("jobspresso.", "remotefirstjobs.", "nodesk.", "vuejobs.", "golangprojects.", "cryptocurrencyjobs.", "landing.jobs", "authenticjobs.",
               "devitjobs.", "python.org", "realworkfromanywhere.", "jobleads.", "talent.com", "ziprecruiter.", "learn4good.", "whatjobs.", "jobgether.", "bebee.", "jobrapido.",
-              "jobs.dou.ua")  # на DOU отклик только под своим аккаунтом: анкету сами не заполняем
+              "vibehackers.io", "jobs.dou.ua")  # на DOU отклик только под своим аккаунтом: анкету сами не заполняем
 
 
 def is_aggregator(url: str | None) -> bool:
@@ -281,6 +281,12 @@ def is_duplicate(con, url: str, company: str, title: str, job: dict | None = Non
                 continue
         return True
     return False
+
+
+def role_places(con, company: str, title: str, url: str = "") -> list[str]:
+    """Места, на которые компания выложила эту же удалённую роль."""
+    return [r[0] for r in con.execute("SELECT DISTINCT location FROM jobs WHERE dedup_key=? AND location LIKE '%remote%'",
+                                      (dedup_key(company, title, url),))]
 
 
 def rejected_original(con, job: dict) -> str | None:

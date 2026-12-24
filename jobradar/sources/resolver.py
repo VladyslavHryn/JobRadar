@@ -21,7 +21,7 @@ from jobradar.util import get_json, http_get, post_json, title_similarity
 
 DISCOVERED = ROOT / "companies_discovered.yaml"
 BOARD_SOURCES = ("himalayas", "jobicy", "wwr", "remotive", "remoteok", "euremotejobs", "workingnomads", "arbeitnow",
-                 "hn_jobs", "landing", "nofluff", "jobspresso", "nodesk", "remotefirstjobs", "scrapebadger_google")
+                 "hn_jobs", "landing", "nofluff", "jobspresso", "nodesk", "remotefirstjobs", "vibehackers", "scrapebadger_google")
 
 
 def _variants(company: str) -> list[str]:

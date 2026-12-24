@@ -38,7 +38,7 @@ def _answered(events: list[dict], sent: datetime) -> bool:
     for e in events:
         at = _when(e["received_at"])
         gap = at - sent if at else timedelta(0)
-        if e["kind"] in ("rejection", "test", "interview") or (e["kind"] == "other" and gap > timedelta(minutes=10)) \
+        if e["kind"] in ("rejection", "test", "interview", "question") or (e["kind"] == "other" and gap > timedelta(minutes=10)) \
                 or (e["kind"] == "confirmation" and gap > timedelta(days=1)):
             return True
     return False

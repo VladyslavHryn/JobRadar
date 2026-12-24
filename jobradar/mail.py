@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import json
 import logging
 import re
@@ -40,7 +41,11 @@ API = "https://gmail.googleapis.com/gmail/v1/users/me"
 
 # письма, которые вообще стоит смотреть: по теме и тексту (отсев рассылок и спама на стороне Gmail)
 QUERY = ('(application OR applying OR applied OR interview OR candidate OR candidacy OR position OR "your role" '
-         'OR assessment OR "take-home" OR "coding challenge" OR "thank you for your interest") -category:promotions -category:social -in:sent -in:drafts')
+         'OR assessment OR "take-home" OR "coding challenge" OR "thank you for your interest" OR "meeting invite" OR "invites you" OR "intro call" OR calendly '
+         'OR вакансія OR вакансію OR вакансії OR вакансия OR вакансию OR відгук OR отклик OR співбесіда OR співбесіду OR собеседование OR інтервʼю OR "інтерв\'ю" '
+         'OR резюме OR кандидат OR дзвінок OR "тестове завдання" OR "тестовое задание" OR "Повідомлення від" '
+         'OR from:(teamtailor-mail.com OR greenhouse-mail.io OR ashbyhq.com OR lever.co OR breezy-mail.com OR workablemail.com OR applytojob.com '
+         'OR smartrecruiters.com OR recruitee.com OR peopleforce.io OR calendly.com)) -category:promotions -category:social -in:sent -in:drafts')
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mail_events (
@@ -66,7 +71,7 @@ _RX = {
                             r"not (?:to )?(?:move|proceed|progress|advance|continue)(?: you| your \w+)? (?:forward|further|to the next)|not (?:advancing|continuing with) your|"
                             r"(?:moving|move|proceed\w*|going) (?:ahead|forward) with (?:other|another|candidates (?:who|that)|someone)|(?:more|most) closely (?:match|align|fit)|"
                             r"pursue other candidates|other candidates (?:whose|who)|not be progressing|no longer (?:considering|being considered)|position has been filled|not a (?:fit|match)|"
-                            r"к сожалению|відмов|на жаль", re.I),
+                            r"к сожалению|\bвідмова\b|відмовляємо|(?:змушені|вимушені|вирішили|мусимо) (?:вам )?відмовити|на жаль|не підійшли один одному|(?:вимушені|вирішили) відхилити|зупинили свій вибір на (?:інших )?кандидатах", re.I),
     "test": re.compile(r"assessment|take-?home|coding (?:challenge|test|exercise)|technical (?:task|test|challenge)|test task|hackerrank|codility|"
                        r"codesignal|testgorilla|(?:first|trial|paid|test) (?:task|assignment)\b|тестов(?:ое|е) завдан|тестов(?:ое|ое) задан", re.I),
     # приглашение = конкретное предложение назначить время, а не слово «interview» в автоответе
@@ -74,12 +79,19 @@ _RX = {
                             r"invite you (?:to (?:an? |the |our )?(?:[\w-]+ ){0,3}?(?:interview|call|chat|meeting|conversation|screening)\b|to (?:schedule|book|speak|talk|meet)\b)|invitation to (?:an? )?(?:interview|call)|"
                             r"book a (?:time|call|slot)|(?:select|choose|pick) a (?:time|slot|date)|your availability|are you available (?:for|on|at|this|next|tomorrow)\b|"
                             r"schedule (?:a|your) (?:call|interview|time|meeting) with|calendly\.com|"
+                            r"meeting invite\b|invites you to (?:an? )?(?:[\w-]+ ){0,2}?(?:meeting|call|interview)|choose a (?:\w+ )?time\b|^intro(?:ductory)? call\b|"
+                            r"meet\.google\.com/|teams\.microsoft\.com/|zoom\.us/j/|"
+                            r"(?:обрати|обери|оберіть|вибрати|виберіть|выбрать|выберите) (?:\w+ ){0,3}(?:час|слот|время)\b|(?:зручн\w+|удобн\w+) (?:для вас )?(?:час|слот|время) (?:можна|можно|для)|"
+                            r"посилання на (?:мій |наш |свій )?календар|ссылк\w+ на (?:мой |наш )?календарь|дзвін\w+-знайомств|"
+                            r"(?:запросити|пригласить) (?:вас|тебе|тебя) на (?:\w+ ){0,3}(?:інтерв|співбесід|дзвін|розмов|зустріч|интерв|собеседован|звон|созвон|встреч)|"
+                            r"(?:пропоную|пропонуємо|предлагаю|предлагаем) (?:\w+ ){0,3}(?:зідзвон|поспілкув|зустріт|созвон|пообщат)|актуальн\w+ (?:вам|тобі|для вас) поспілкув|"
                             r"(?:запрошу|запрошуємо|приглашаем) (?:вас )?(?:на )?(?:співбесід|собеседован)", re.I),
     "confirmation": re.compile(r"thank you for (?:applying|your application|your interest)|received your application|application (?:was )?(?:received|submitted)|"
                                r"we(?:'ve| have) received|successfully (?:submitted|applied)|your application (?:to|for|at)|thanks for applying|"
                                r"дякуємо за (?:відгук|заявку)|спасибо за (?:отклик|заявку)", re.I),
 }
 _ORDER = ("verification", "rejection", "test", "interview", "confirmation")  # приоритет: отказ важнее вежливой шапки «thank you for applying»
+ALERT = ("test", "interview", "question")  # о таких письмах говорим сразу
 OUTCOME = {"rejection": "rejected", "interview": "interview", "test": "test"}
 _ATS_SENDERS = re.compile(r"greenhouse|lever\.co|ashbyhq|workable|smartrecruiters|recruitee|breezy|bamboohr|personio|teamtailor|jobvite|"
                           r"icims|workday|pinpoint|gem\.com|dover|notifications", re.I)
@@ -104,7 +116,7 @@ def _title_hits(title: str, text: str) -> int:
 
 
 _CONDITIONAL = re.compile(r"if you (?:are|'re|get|will be) (?:among|selected|shortlisted|chosen)|are planning to|planning to schedule|we may (?:contact|reach|invite)|"
-                          r"in case you (?:are|'re)|should you be selected|if selected|if your (?:profile|application) (?:is|matches)", re.I)
+                          r"\b(?:якщо|якби|у разі|если|в случае)\b|in case you (?:are|'re)|should you be selected|if selected|if your (?:profile|application) (?:is|matches)", re.I)
 
 
 _MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*"
@@ -124,6 +136,10 @@ def find_deadline(text: str) -> str | None:
     return None
 
 
+# Djinni после слов работодателя ставит кнопки «Відповісти», «Відмовити» и текст вакансии: это не письмо
+_BOARD_TAIL = re.compile(r"Відповісти\s*<https?:|===\s*Вакансія")
+
+
 def body_text(payload: dict) -> str:
     """Текст письма из ответа Gmail (format=full): text/plain, иначе text/html без тегов."""
     plain, rich = [], []
@@ -139,7 +155,8 @@ def body_text(payload: dict) -> str:
         for x in p.get("parts") or []:
             walk(x)
     walk(payload or {})
-    return re.sub(r"\s+", " ", " ".join(plain or rich))[:20000]
+    text = re.sub(r"\s+", " ", html.unescape(" ".join(plain or rich)))
+    return _BOARD_TAIL.split(text, maxsplit=1)[0][:20000]
 
 
 # «если тебя не выберут…», «наш процесс включает тест»: рассказ о процессе в автоответе, а не решение
@@ -147,6 +164,7 @@ _HYPOTHETIC = re.compile(r"\bif (?:you|your|we|not|selected|there)\b|\bshould (?
                          r"\b(?:hiring|interview|recruit\w+|selection|application) process\b|next steps? (?:may|could|usually|typically|include)|only (?:those|candidates|selected)", re.I)
 _TEST_ASK = re.compile(r"(?:complete|take|submit|start|finish|attached|invit\w+|sent you|sending you|link to|access)\b.{0,80}(?:assessment|take-?home|coding (?:challenge|test|exercise)|technical (?:task|test|challenge)|test task|hackerrank|codility|codesignal|testgorilla|(?:first|trial|paid|test) (?:task|assignment)\b)|"
                        r"(?:complete|take) (?:our|the|this|a) (?:[\w-]+ )?challenge|"
+                       r"send (?:us|me) (?:a |the |your )?screenshots?\b|"
                        r"тестов(?:ое|е) завдан|тестов(?:ое|ое) задан", re.I)
 
 
@@ -154,13 +172,22 @@ _TEST_ASK = re.compile(r"(?:complete|take|submit|start|finish|attached|invit\w+|
 _FORM_COPY = re.compile(r"here(?:'|’)?s a copy of your application|a copy of your application data|here is a copy of your (?:application|responses|answers)", re.I)
 
 
+_TO_YOU = re.compile(r"\b(?:you|your|ви|вам|вас|ваш\w*|ти|тобі|тебе|чи|вы|тебя|тебе|ли)\b", re.I)
+_COURTESY = re.compile(r"\b(?:any|have|got) (?:\w+ )?questions\b|(?:є|есть|виникли|возникли) (?:\w+ )?(?:питання|запитання|вопросы)|what(?:'s| is| happens) next", re.I)
+
+
+# «we are unable to move forward in the hiring process»: решение, хотя в нём и есть слова про процесс найма
+_DECIDED = re.compile(r"\b(?:we are|we're) (?:unable|not able) to (?:move|proceed|progress|offer)|\b(?:we have|we've) decided\b", re.I)
+
+
 def classify(subject: str, text: str) -> str:
     """Тип письма. Длинное тело разбираем по предложениям: «если…» и описание процесса решением не считаются."""
-    m = _FORM_COPY.search(text or "")
+    subject, text = (re.sub("[\u2019\u02bc]", "'", x or "") for x in (subject, text))  # «won’t», «інтервʼю»: апострофы пишут по-разному
+    m = _FORM_COPY.search(text)
     if m:
         text = text[:m.start()]  # дальше идут наши же ответы и вопросы формы
     sents = [s for s in re.split(r"(?<=[.!?])\s+|\n+", text or "") if s.strip()]
-    firm = " \n".join(s for s in sents if not _HYPOTHETIC.search(s) and not _CONDITIONAL.search(s))
+    firm = " \n".join(s for s in sents if (not _HYPOTHETIC.search(s) or (_DECIDED.search(s) and not re.search(r"\bif\b", s, re.I))) and not _CONDITIONAL.search(s))
     head = subject if not _CONDITIONAL.search(subject or "") else ""
     for k in _ORDER:
         if k == "test":
@@ -171,6 +198,8 @@ def classify(subject: str, text: str) -> str:
                 return k
         elif _RX[k].search(f"{subject}\n{text}"):
             return k
+    if any(s.rstrip().endswith("?") and _TO_YOU.search(s) and not _COURTESY.search(s) for s in sents):
+        return "question"  # живой вопрос незнакомыми словами: пусть человек прочитает сам
     return "other"
 
 
@@ -259,14 +288,18 @@ def _norm_text(s: str) -> str:
     return re.sub(r"[^a-z0-9а-яіїєґ]+", "", (s or "").lower())
 
 
+_BOARD_LETTER = re.compile(r"^(?:Повідомлення від |Роботодавець зазначив)")  # Djinni пересылает слова работодателя, а не подборку вакансий
+
+
 def match_application(apps: list[dict], from_hdr: str, subject: str, snippet: str, received: datetime) -> tuple[dict | None, str]:
     """Отклик, к которому относится письмо: название компании в отправителе, теме или тексте; письмо позже отправки.
     Несколько откликов в одну компанию: сначала тот, чья роль названа в письме, затем ближайший по времени."""
     name, addr = parseaddr(from_hdr)
     dom = addr.split("@")[-1].lower() if "@" in addr else ""
-    if _JOB_BOARDS.search(dom):
+    board = _JOB_BOARDS.search(dom)
+    if board and not _BOARD_LETTER.search(subject):
         return None, ""
-    hay = _norm_text(f"{name} {dom.split('.')[0] if not _ATS_SENDERS.search(dom) else ''} {subject} {snippet}")
+    hay = _norm_text(f"{subject} {snippet[:160]}") if board else _norm_text(f"{name} {dom.split('.')[0] if not _ATS_SENDERS.search(dom) else ''} {subject} {snippet}")
     best: list[tuple[dict, str]] = []
     for a in apps:
         if not any(n in hay for n in _names(a["company"])):
@@ -277,7 +310,11 @@ def match_application(apps: list[dict], from_hdr: str, subject: str, snippet: st
         best.append((a, "company"))
     if not best:
         return None, ""
-    best.sort(key=lambda x: (-_title_hits(x[0].get("title"), f"{subject} {snippet}"), abs((x[0]["when"] or received) - received)))
+    def rank(x):
+        title = x[0].get("title")
+        hits = _title_hits(title, f"{subject} {snippet}")
+        return -hits, -hits / max(1, _title_hits(title, title)), abs((x[0]["when"] or received) - received)  # «System Engineer» точнее, чем «Intern System Engineer»
+    best.sort(key=rank)
     top = best[0][0]
     same = [b for b in best if norm_company(b[0]["company"]) == norm_company(top["company"])]
     return top, ("company" if len(same) == 1 else "company+nearest")
@@ -400,7 +437,7 @@ def _sync(days: int, max_messages: int) -> dict:
         page = r.get("nextPageToken")
         if not page:
             break
-    for mid in ids[:max_messages]:
+    for mid in reversed(ids[:max_messages]):  # от старых к новым: итог отклика решает последнее письмо
         if mid in known:
             continue
         try:
@@ -437,12 +474,12 @@ def _sync(days: int, max_messages: int) -> dict:
             con.execute("INSERT OR IGNORE INTO mail_events(message_id,received_at,job_id,app_id,kind,subject,from_domain,matched_by,deadline,reply_to) "
                         "VALUES(?,?,?,?,?,?,?,?,?,?)", (mid, received.isoformat(), app["job_id"], app["app_id"], kind, subj[:160],
                                                         parseaddr(frm)[1].split("@")[-1].lower(), how, deadline, reply_address(h)))
-            if kind not in ("other", "verification"):
+            if kind not in ("other", "question", "verification"):
                 apply_event(con, app, kind, received.isoformat())
         res["matched"] += 1
         if kind == "confirmation":
             confirmed.add(app["job_id"])
-        if kind in ("test", "interview") and received > datetime.now(timezone.utc) - timedelta(days=5):
+        if kind in ALERT and received > datetime.now(timezone.utc) - timedelta(days=5):
             try:  # сразу, не дожидаясь итога прогона
                 from jobradar import telegram
                 telegram.reply_alert(kind, app, subj, deadline, mid)
@@ -459,7 +496,7 @@ def _sync(days: int, max_messages: int) -> dict:
     return res
 
 
-RULES_VERSION = 2  # 2026-12-24: «first task», «decided to not move forward» и другие решения раньше считались подтверждением
+RULES_VERSION = 4  # 2026-12-24: приглашения на украинском, ссылки на календарь и часть отказов раньше не распознавались
 
 
 def _recheck(limit: int = 150) -> int:
@@ -471,7 +508,7 @@ def _recheck(limit: int = 150) -> int:
                                             "JOIN jobs j ON j.id=e.job_id LEFT JOIN applications a ON a.id=e.app_id "
                                             "WHERE e.kind IN ('confirmation','other') ORDER BY e.received_at DESC LIMIT ?", (limit,))]
     changed = failed = 0
-    for e in old:
+    for e in reversed(old):
         try:
             m = _api(f"messages/{e['message_id']}", {"format": "full"})
         except Exception as x:
@@ -484,10 +521,10 @@ def _recheck(limit: int = 150) -> int:
         deadline = find_deadline(text) if kind in ("test", "interview") else None
         with db.db() as con:
             con.execute("UPDATE mail_events SET reply_to=? WHERE message_id=?", (reply_address(h), e["message_id"]))
-            if kind not in OUTCOME:
+            if kind not in OUTCOME and kind != "question":
                 continue
             con.execute("UPDATE mail_events SET kind=?, deadline=? WHERE message_id=?", (kind, deadline, e["message_id"]))
-            if e["outcome"] == "sent":  # итог, который человек поставил сам, не трогаем
+            if e["outcome"] == "sent" and kind in OUTCOME:  # итог, который человек поставил сам, не трогаем
                 apply_event(con, e, kind, e["received_at"])
         changed += 1
     if not old or failed < len(old):  # почта не отвечала совсем: повторим в следующую сверку
