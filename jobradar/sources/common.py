@@ -109,7 +109,7 @@ def salary_str(lo, hi, cur: str | None, period: str | None) -> str | None:
     cur = cur or "USD"
     p = {"annual": "/год", "month": "/мес", "week": "/нед", "day": "/день", "hour": "/ч"}.get(
         norm_period(period, "") if period else "", "")
-    f = lambda v: f"{int(v):,}".replace(",", " ")
+    f = lambda v: f"{int(float(v)):,}".replace(",", " ")  # Recruitee отдаёт сумму строкой «90.00»
     return f"{cur} {f(lo) if lo else ''}{'–' + f(hi) if hi and hi != lo else ''}{p}".strip()
 
 

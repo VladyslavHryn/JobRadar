@@ -17,7 +17,7 @@ log = logging.getLogger("jobradar")
 PROMPTS = Path(__file__).parent / "prompts"
 DIR = DATA / "career"
 TAILORED = DATA / "tailored"
-CV_VERSION = 3  # 2026-12-22: новые варианты резюме; сделанные раньше под вакансию делаются заново
+CV_VERSION = 4  # 2026-12-24: обычные резюме обновились, проекты берутся и из фактов; сделанные раньше под вакансию делаются заново
 KINDS = ("cv", "interview", "outreach")
 
 _S = {"type": "string"}
@@ -83,13 +83,20 @@ def _norm(s: str) -> str:
 
 
 def guard_cv(r: dict, source: str) -> list[str]:
-    """Убрать всё, чего нет в настоящем резюме: навыки, места, строки с новыми числами. Возвращает, что убрано."""
+    """Убрать всё, чего нет в настоящем резюме: навыки, места, строки с новыми числами или чужими технологиями. Возвращает, что убрано."""
     src = _norm(source)
     nums = set(re.findall(r"\d+", source))
     dropped: list[str] = []
+    foreign = [_TECH_RX[k] for k in _FOREIGN if not re.search(TECH[k], source, re.I)]  # технологии, которых у человека нет
 
     def ok_numbers(text):
-        return all(n in nums for n in re.findall(r"\d+", text or ""))
+        return all(n in nums for n in re.findall(r"\d+", text or "")) and not any(rx.search(text or "") for rx in foreign)
+
+    def ok_skill(s):
+        n = _norm(s)
+        if len(n) <= 4:  # «Java» нашлась бы внутри «JavaScript», «Go» внутри «good»: короткие только целым словом
+            return bool(n) and bool(re.search(rf"(?<![\w#+]){re.escape(s.strip())}(?![\w#+])", source, re.I))
+        return n in src and ok_numbers(s)
 
     def keep(items, test):
         good = []
@@ -97,7 +104,7 @@ def guard_cv(r: dict, source: str) -> list[str]:
             (good if test(x) else dropped).append(x if test(x) else str(x.get("title") if isinstance(x, dict) else x))
         return good
 
-    r["skills"] = keep(r.get("skills") or [], lambda s: _norm(s) in src)
+    r["skills"] = keep(r.get("skills") or [], ok_skill)
     for sec in r.get("sections") or []:
         items = keep(sec.get("items") or [], lambda it: all(w in src for w in map(_norm, re.findall(r"\w{4,}", it.get("title") or ""))))
         for it in items:
@@ -185,6 +192,10 @@ TECH = {"Python": r"python", "JavaScript": r"javascript", "TypeScript": r"typesc
         "Linux": r"linux", "CI/CD": r"ci/cd", "Terraform": r"terraform", "GraphQL": r"graphql", "REST API": r"rest(ful)? api",
         "HTML/CSS": r"html|css", "Tailwind": r"tailwind", "MongoDB": r"mongo(db)?", "Redis": r"redis", "Unit testing": r"unit test\w*"}
 _TECH_RX = {k: re.compile(rf"(?<![\w.#])(?:{v})(?![\w#])", re.I) for k, v in TECH.items()}
+
+
+# Только однозначные названия: «REST API», Linux (в резюме Ubuntu) и .NET (ASP.NET) пишут по-разному, их не проверяем.
+_FOREIGN = ("Kubernetes", "AWS", "GCP", "Java", "Go", "PHP", "Ruby", "Vue", "Angular", "Next.js", "Django", "Terraform", "GraphQL", "MongoDB", "Tailwind")
 
 
 def skill_gaps(descriptions: list[str], have: str) -> dict:

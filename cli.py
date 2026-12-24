@@ -11,10 +11,14 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 
-sys.stdout.reconfigure(encoding="utf-8")
-sys.stderr.reconfigure(encoding="utf-8")
+for _name in ("stdout", "stderr"):
+    if getattr(sys, _name) is None:  # pythonw из планировщика: консоли нет, писать некуда
+        setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))
+    else:
+        getattr(sys, _name).reconfigure(encoding="utf-8")
 
 
 def daily() -> None:

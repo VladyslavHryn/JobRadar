@@ -161,20 +161,28 @@ def init() -> None:
         con.executescript(SCHEMA)
 
 
+def kv_read(con, key: str, default=None):
+    r = con.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+    return json.loads(r[0]) if r else default
+
+
+def kv_write(con, key: str, value) -> None:
+    con.execute("INSERT INTO kv(key,value,updated) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated=excluded.updated",
+                (key, json.dumps(value, ensure_ascii=False, default=str), now_iso()))
+
+
 def kv_get(key: str, default=None):
     """Значение из kv. Базы или таблицы ещё нет: default."""
     try:
         with db() as con:
-            r = con.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+            return kv_read(con, key, default)
     except sqlite3.OperationalError:
         return default
-    return json.loads(r[0]) if r else default
 
 
 def kv_set(key: str, value) -> None:
     with db() as con:
-        con.execute("INSERT INTO kv(key,value,updated) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated=excluded.updated",
-                    (key, json.dumps(value, ensure_ascii=False, default=str), now_iso()))
+        kv_write(con, key, value)
 
 
 def answers_all(con) -> list[dict]:
@@ -377,7 +385,7 @@ def known_urls(urls) -> set[str]:
 # статус -> (ступень воронки, исход)
 _STATUS_STAGE = {
     "filtered": ("filter", "reject"), "unchecked": ("filter", "pass"), "queued": ("ai_fit", "pass"),
-    "link_only": ("ai_fit", "pass"), "no_form": ("ai_fit", "pass"), "review": ("fill", "stuck"), "captcha": ("fill", "stuck"),
+    "link_only": ("ai_fit", "stuck"), "no_form": ("ai_fit", "pass"), "review": ("fill", "stuck"), "captcha": ("fill", "stuck"),
     "manual_only": ("fill", "stuck"), "filling": ("fill", "pass"), "unconfirmed": ("submit", "stuck"),
     "submitted": ("submit", "pass"), "failed": ("fill", "reject"), "skipped": ("filter", "reject"),
 }

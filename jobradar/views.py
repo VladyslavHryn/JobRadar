@@ -8,7 +8,7 @@ import time
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 
-from jobradar import accounts, db, mcp
+from jobradar import accounts, db, letters, mcp
 from jobradar.config import CV_DIR, load_facts, load_profile, load_settings
 from jobradar.i18n import ai_reasons
 from jobradar.outbox import apply_email, can_send
@@ -22,6 +22,17 @@ CODE_REASON = "нужен код из письма"
 def rows(sql: str, args=()) -> list[dict]:
     with db.db() as con:
         return [dict(r) for r in con.execute(sql, args).fetchall()]
+
+
+_KEPT: dict = {}
+
+
+def recent(name: str, fn, seconds: float = 20):
+    """«Сегодня» во время поиска опрашивается каждые полторы секунды: то, что меняется медленно, считаем раз в 20 секунд."""
+    key = (name, str(db.DB_PATH))
+    if time.time() - _KEPT.get(key, (0, None))[0] > seconds:
+        _KEPT[key] = (time.time(), fn())
+    return _KEPT[key][1]
 
 
 def links() -> list[dict]:
@@ -49,23 +60,76 @@ def today(task: dict) -> dict:
         week = con.execute("SELECT COUNT(DISTINCT job_id) FROM applications WHERE datetime(submitted_at) >= datetime('now','-7 days')").fetchone()[0]
         ready = con.execute("SELECT COUNT(*) FROM jobs WHERE status='queued'").fetchone()[0]
         day = db.sent_today(con, only_auto=False)
+    waiting = my_queue()
     done_replies = set(db.kv_get("replies_done", []))  # нажал «Сделано»: больше не напоминаем
     alerts = [r for r in mail.replies(50) if r["kind"] in ("test", "interview") and r["message_id"] not in done_replies][:5]
     from jobradar.apply import live
     return {"task": task, "run": run_feed(task.get("started")) if task.get("running") else None, "windows": live.snapshot(), "last": {**json.loads(last["stats"]), "at": last["finished"]} if last else None, "sent_week": week,
-            "sent_today": day, "ready": ready, "setup": setup_missing(load_profile()), "links": links(), "show_browser": not load_settings()["headless"], "filters_done": load_settings()["filters_done"], "filters": load_settings()["filters"], "blocked": load_settings()["blocked_companies"], "max_age": load_settings()["max_age_days"], "per_company": load_settings()["per_company_total"], "pulse": pulse(_submitted()), "alerts": alerts, "queue_count": len(my_queue()["items"]), "coverage": registry.coverage()}
+            "sent_today": day, "ready": ready, "setup": setup_missing(load_profile()), "links": links(), "show_browser": not load_settings()["headless"], "filters_done": load_settings()["filters_done"], "filters": load_settings()["filters"], "blocked": load_settings()["blocked_companies"], "max_age": load_settings()["max_age_days"], "per_company": load_settings()["per_company_total"], "pulse": pulse(_submitted()), "alerts": alerts, "queue_count": len(waiting["items"]), "letters_missing": waiting["letters_missing"], "approved": recent("approved", approved), "directions": directions(), "coverage": registry.coverage()}
+
+
+# Одобрил человек, а не ИИ: такие события тоже пишутся как ai_fit pass, но в «подходит по ИИ» не считаются
 
 
 def run_feed(started: float | None) -> dict | None:
-    """Что происходит в идущем запуске: сколько найдено и отправлено и последние решения по вакансиям."""
+    """Что происходит в идущем запуске: найдено -> прошло правила -> подошло по ИИ, сами подошедшие и последние решения.
+    Вакансия, собранная раньше, а проверенная сейчас, входит во все ступени: иначе «подходит» бывает больше, чем «найдено»."""
     if not started:
         return None
     since = datetime.fromtimestamp(started, timezone.utc).isoformat()
-    count = lambda stage, outcome: rows("SELECT COUNT(*) n FROM job_event WHERE ts_utc>=? AND stage=? AND outcome=?", (since, stage, outcome))[0]["n"]
+    # решение ИИ в журнале без причины («-»); остальные ai_fit pass это перекладывание уже одобренных
+    ai = "(stage='ai_fit' AND (outcome<>'pass' OR reason='-'))"
+    n = rows(f"SELECT COUNT(DISTINCT CASE WHEN stage='collected' OR (stage='filter' AND outcome='pass') OR {ai} THEN job_id END) new, "
+             f"COUNT(DISTINCT CASE WHEN (stage='filter' AND outcome='pass') OR {ai} THEN job_id END) passed, "
+             "COUNT(DISTINCT CASE WHEN stage='ai_fit' AND outcome='pass' AND reason='-' THEN job_id END) yes, "
+             "COUNT(DISTINCT CASE WHEN stage='ai_fit' AND outcome='reject' THEN job_id END) no, "
+             "COUNT(DISTINCT CASE WHEN stage='submit' AND outcome='pass' THEN job_id END) sent FROM job_event WHERE ts_utc>=?", (since,))[0]
     feed = rows("SELECT e.stage, e.outcome, j.company, j.title, j.status_reason FROM job_event e JOIN jobs j ON j.id=e.job_id "
                 "WHERE e.ts_utc>=? AND e.stage IN ('ai_fit','fill','submit','reply') ORDER BY e.id DESC LIMIT 8", (since,))
-    return {"started": started, "new": count("collected", "pass"), "yes": count("ai_fit", "pass"), "no": count("ai_fit", "reject"),
-            "sent": count("submit", "pass"), "feed": feed}
+    found = rows("SELECT j.id, j.title, j.company, j.source, j.status, COALESCE(NULLIF(j.apply_url,''), j.url) url, MIN(e.ts_utc) at FROM job_event e JOIN jobs j ON j.id=e.job_id "
+                 "WHERE e.ts_utc>=? AND e.stage='ai_fit' AND e.outcome='pass' AND e.reason='-' GROUP BY j.id ORDER BY at DESC, j.id DESC LIMIT 30", (since,))
+    for f in found:
+        f["source"] = source_name(f["source"])
+    return {"started": started, **n, "feed": feed, "found": found}
+
+
+def approved(days: int = 14) -> dict:
+    """Главная цифра: сколько вакансий в день прошло и правила, и ИИ. По дням и по источникам, каждая один раз, в день первого одобрения."""
+    today_ = datetime.now().astimezone().date()
+    window = [today_ - timedelta(days=i) for i in range(days - 1, -1, -1)]
+    since = (datetime.now(timezone.utc) - timedelta(days=days + 1)).isoformat()
+    first = rows("SELECT e.ts_utc at, e.reason, j.source, j.status, j.status_reason FROM job_event e JOIN jobs j ON j.id=e.job_id WHERE e.ts_utc>=? AND e.stage='ai_fit' AND e.outcome='pass' AND e.reason='-' "  # «да» самого ИИ пишется без причины (pipeline._apply_fit)
+                 "AND NOT EXISTS (SELECT 1 FROM job_event b WHERE b.job_id=e.job_id AND b.stage='ai_fit' AND b.outcome='pass' AND b.reason='-' AND b.id<e.id)", (since,))
+    total, by = dict.fromkeys(window, 0), {}
+    for r in first:
+        d = _local_day(r["at"])
+        if d not in total:
+            continue
+        total[d] += 1
+        s = by.setdefault(r["source"], {"label": source_name(r["source"]), "n": 0, "removed": 0, "days": dict.fromkeys(window, 0)})
+        s["n"] += 1
+        s["days"][d] += 1
+        s["removed"] += r["status"] == "skipped" and (r["status_reason"] or "").startswith(("убра", "пропущено вручную", "не подходит"))
+    line = lambda per: [{"d": d.isoformat(), "n": n} for d, n in per.items()]
+    return {"days": line(total), "sources": sorted(({**s, "days": line(s["days"])} for s in by.values()), key=lambda s: -s["n"])}
+
+
+def directions() -> list[dict] | None:
+    """Направления для галочек в «Фильтрах». Пока prefs их не отдаёт, панель рисует свой список."""
+    from jobradar.filter import prefs
+    fn = getattr(prefs, "directions", None)
+    return fn() if fn else None
+
+
+def followups() -> list[dict]:
+    """Кому пора напомнить о себе. Только тексты: отправляет человек. Уже отмеченные не показываем."""
+    try:
+        from jobradar import followup
+    except ImportError:
+        return []
+    done = db.kv_get("followups_done", {})
+    with db.db() as con:
+        return [f for f in followup.due(con) if str(f["job_id"]) not in done]
 
 
 def main_action(j: dict) -> tuple[str, str]:
@@ -90,6 +154,50 @@ def main_action(j: dict) -> tuple[str, str]:
     return "site", why[:160] or "Подать можно только на сайте."
 
 
+def _age(iso: str | None, now: datetime) -> tuple[float, str] | None:
+    """(возраст в часах, подпись). У даты без времени часов нет: считаем днями."""
+    try:
+        d = datetime.fromisoformat(str(iso or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    d = d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    hours = max(0.0, (now - d).total_seconds() / 3600)
+    if (d.hour, d.minute, d.second) == (0, 0, 0):
+        n = max(0, (now.date() - d.date()).days)
+        return hours, "сегодня" if n == 0 else "вчера" if n == 1 else f"{n} дн."
+    return hours, "меньше часа" if hours < 1 else f"{int(hours)} ч" if hours < 48 else f"{int(hours // 24)} дн."
+
+
+ONE_CLICK = {"send": 15, "mark_sent": 15, "open": 10, "djinni": 10, "site": 5}
+
+
+def worth(j: dict, action: str, now: datetime) -> tuple[int, list[str]]:
+    """Что делать первым: (баллы, почему высоко). Код из письма протухает, он всегда сверху. Дальше складываются
+    свежесть (отвечают в первые дни), решение ИИ с баллами вакансии и то, сколько действий осталось."""
+    try:
+        reasons = json.loads(j.get("score_reasons") or "[]")
+    except ValueError:
+        reasons = []
+    why, points = [], 1000 if action == "code" else ONE_CLICK.get(action, 0)
+    age = _age(j.get("posted_at") or j.get("found_at"), now)
+    if age:
+        hours, text = age
+        fresh = next((p for limit, p in ((24, 40), (72, 30), (168, 15), (336, 5)) if hours <= limit), 0)
+        points += fresh if j.get("posted_at") else fresh // 2  # когда опубликована, неизвестно: знаем только, когда нашли
+        if hours <= 72:
+            why.append(f"свежая, {text}" if j.get("posted_at") else f"нашлась недавно, {text}")
+    verdict = next((r for r in reversed(reasons) if str(r).startswith("ИИ: ")), "")
+    if verdict.startswith("ИИ: подходит"):
+        points += 30
+    elif verdict.startswith("ИИ: не уверен"):
+        points += 10
+    points += round(max(0, min(100, j.get("score") or 0)) / 5)
+    stack = next((m[1] for r in reasons if (m := re.match(r"стек (.+?) \+\d", str(r)))), "")
+    if stack:
+        why.append("подходит по стеку: " + ", ".join(stack.split(", ")[:3]))
+    return points, why
+
+
 def signed(url: str | None) -> dict | None:
     """Если на сайте вакансии выполнен вход: {name, fill} для кнопок в очереди."""
     site = accounts.site_for(url)
@@ -103,20 +211,30 @@ def my_queue() -> dict:
     with db.db() as con:
         qs = [q for q in answers_bank.question_queue(con) if not q["done"]]
         js = [dict(r) for r in con.execute(
-            "SELECT id, company, title, location, status, status_reason, description, COALESCE(NULLIF(apply_url,''), url) url, posted_at, found_at FROM jobs "
+            "SELECT id, company, title, location, status, status_reason, description, COALESCE(NULLIF(apply_url,''), url) url, posted_at, found_at, score, score_reasons FROM jobs "
             "WHERE status IN ('link_only','manual_only','captcha','review','unconfirmed','failed') OR (status='filling' AND status_reason=?) "
-            "ORDER BY (status='filling') DESC, COALESCE(posted_at, found_at) DESC", (CODE_REASON,))]
-        no_form = [dict(r) for r in con.execute("SELECT id, company, title, url, description FROM jobs WHERE status='no_form' ORDER BY id DESC LIMIT 100")]
+            "ORDER BY COALESCE(posted_at, found_at) DESC", (CODE_REASON,))]
+        no_form = [dict(r) for r in con.execute("SELECT id, company, title, location, url, description, posted_at, found_at, score, score_reasons FROM jobs WHERE status='no_form' ORDER BY id DESC LIMIT 100")]
     asked = {i for q in qs for i in q["job_ids"]}
-    items = []
+    items, now, points = [], datetime.now(timezone.utc), {}
+    have, busy = letters.ready(), letters.writing()
+
+    def letter(j: dict) -> dict:
+        return {"letter": (have.get(j["id"]) or {}).get("body", ""), "writing": j["id"] in busy}
     for j in js:
-        if j["id"] in asked or (j["status"] == "review" and "режим без отправки" in (j["status_reason"] or "")):
-            continue  # ждёт ответа на вопрос ниже или уже готова: отправит следующий запуск
+        if j["id"] in asked:
+            points[j["id"]] = worth(j, "", now)[0]  # вопрос стоит столько же, сколько лучшая вакансия, которую он держит
+            continue
+        if j["status"] == "review" and "режим без отправки" in (j["status_reason"] or ""):
+            continue  # уже готова: отправит следующий запуск
         act, why = main_action(j)
         if act == "send" and db.is_aggregator(j["url"]):
             act = "site"
+        if mcp.djinni_id(j["url"]) and mcp.connected("djinni"):
+            act = "djinni"
+        points[j["id"]], good = worth(j, act, now)
         items.append({"kind": "job", "id": j["id"], "title": j["title"], "company": j["company"] if j["company"] not in ("?", "Company") else "Компания не указана",
-                      "location": j["location"], "url": j["url"], "action": "djinni" if mcp.djinni_id(j["url"]) and mcp.connected("djinni") else act, "email": apply_email(j["description"]), "account": signed(j["url"]), "why": why, "date": (j["posted_at"] or j["found_at"] or "")[:10]})
+                      "location": j["location"], "url": j["url"], "action": act, "good": good, **letter(j), "email": apply_email(j["description"]), "account": signed(j["url"]), "why": why, "date": (j["posted_at"] or j["found_at"] or "")[:10]})
     written = draft_answers(qs)
     with db.db() as con:  # чтобы из вопроса можно было открыть саму анкету
         forms = {r["id"]: {"title": r["title"], "url": r["url"]} for r in con.execute(
@@ -124,16 +242,30 @@ def my_queue() -> dict:
     questions = [{"kind": "question", "id": q["fingerprint"], "title": q["text"], "company": q["example_company"], "options": q["options"],
                   "blocked": q["blocked_jobs"], "jobs": q["job_ids"], "forms": [forms[x] for x in q["job_ids"] if x in forms][:3], "legal": q["risk"] == "legal", "suggest": q["suggest"] or written.get(q["fingerprint"], ""),
                   "drafted": not q["suggest"] and q["fingerprint"] in written} for q in qs]
+    for q in questions:  # готовый ответ это одно нажатие, и оно отпускает сразу все вакансии с этим вопросом
+        points[q["id"]] = max((points.get(i, 0) for i in q["jobs"]), default=0) + (15 if q["suggest"] else 5) + 5 * min(4, len(q["jobs"]) - 1)
+    best = lambda i: -points[i["id"]]
     for j in no_form:
+        points[j["id"]], j["good"] = worth(j, "site", now)
+        j.update(letter(j))
+        j.pop("score_reasons")
         j["account"] = signed(j["url"])
         j["email"] = apply_email(j.pop("description", ""))
     auto = load_settings()["autopilot"]
     if auto:  # «нажал, но сайт не подтвердил»: уже считается поданным, спрашивать не о чем
         items = [i for i in items if i["action"] != "mark_sent"]
-    codes = [i for i in items if i["action"] == "code"]
     checked = [] if auto else sample()
     ai_reasons(items + checked)  # старые объяснения ИИ на языке панели
-    return {"items": codes + questions + [i for i in items if i["action"] != "code"], "no_form": no_form, "sample": checked}
+    items = sorted(questions + items, key=best)  # сортировка устойчивая: при равных баллах впереди более новая
+    by_hand = [i["id"] for i in items if i.get("action") in ("site", "djinni")]
+    ai = recent("ai", _ai_on)
+    return {"items": items, "no_form": sorted(no_form, key=best), "sample": checked, "by_hand": by_hand, "ai": ai,
+            "letters_missing": len(letters.missing(by_hand)) if ai else 0, "followups": followups()}
+
+
+def _ai_on() -> bool:
+    from jobradar.profile import answerer
+    return bool(load_facts().strip() and answerer.ai_status().get(load_settings()["ai_provider"]))
 
 
 def sample() -> list[dict]:
@@ -162,7 +294,17 @@ _GROUPS = ((r"^ии:", "ИИ решил, что не подходит"), (r"по
 _ANSWERED = ("rejected", "interview", "test", "offer")
 _GOOD = ("interview", "test", "offer")
 _ROLES = {"dev": "Разработка", "qa": "Тестирование", "support": "Поддержка", "ops": "Админ и DevOps", "seo": "SEO", "data": "Данные",
-          "electronics": "Электроника", "economics": "Экономика", "marketing": "Маркетинг", "design": "Дизайн", "operations": "Операции", "custom": "Свои должности"}
+          "electronics": "Электроника", "economics": "Экономика", "marketing": "Маркетинг", "design": "Дизайн", "operations": "Операции", "custom": "Свои должности",
+          "ai_auto": "ИИ-автоматизация (n8n, агенты)", "web": "WordPress и сайты", "nocode": "No-code и CRM", "gamedev": "Unity и геймдев",
+          "saas_support": "Техподдержка SaaS", "content": "Контент и SEO-контент", "linkbuilding": "Линкбилдинг и аутрич",
+          "ppc": "PPC и маркетинг-ассистент", "va": "Виртуальный ассистент", "ai_qa": "Контроль качества ИИ и данных (постоянная работа)"}
+
+
+_SOURCES = {"tracker": "Подавал сам", "manual": "Добавил сам", "scrapebadger_google": "Google Jobs", "wwr": "We Work Remotely", "hn": "Hacker News", "dou": "DOU", "workable_search": "Workable"}
+
+
+def source_name(s: str | None) -> str:
+    return _SOURCES.get(s or "", str(s or "?").replace("_", " ").title())
 
 
 def _submitted() -> list[dict]:
@@ -212,11 +354,10 @@ def stats() -> dict:
         if i["outcome"] == "sent" and d:
             age = (today_ - d).days
             silent["до 3 дней" if age < 3 else "3–7 дней" if age <= 7 else "1–2 недели" if age <= 14 else "дольше 2 недель"] += 1
-    source = {"tracker": "Подавал сам", "manual": "Добавил сам", "scrapebadger_google": "Google Jobs", "wwr": "We Work Remotely", "hn": "Hacker News"}
     with db.db() as con:
         boards = dict(con.execute("SELECT tier, COUNT(*) FROM boards GROUP BY tier").fetchall())
     return {"pulse": pulse(items, 30), "roles": _by(items, lambda i: _ROLES.get(i["role_type"] or "", "Другое")),
-            "sources": _by(items, lambda i: source.get(i["source"], str(i["source"] or "?").title())),
+            "sources": _by(items, lambda i: source_name(i["source"])), "approved": approved(),
             "silent": [{"label": k, "n": v} for k, v in silent.items()], "boards": boards}
 
 
@@ -282,7 +423,7 @@ def profile() -> dict:
     from jobradar import mail, telegram
     s = load_settings()
     from jobradar.profile import answerer
-    return {"mcp": {k: mcp.connected(k) for k in mcp.SERVERS}, "mcp_old": {k: mcp.outdated(k) for k in mcp.SERVERS}, "accounts": accounts.state(), "ai": answerer.ai_status(), "profile": load_profile(), "facts": load_facts(), "settings": {k: s[k] for k in SETTINGS_UI},
+    return {"directions": directions(), "mcp": {k: mcp.connected(k) for k in mcp.SERVERS}, "mcp_old": {k: mcp.outdated(k) for k in mcp.SERVERS}, "accounts": accounts.state(), "ai": answerer.ai_status(), "profile": load_profile(), "facts": load_facts(), "settings": {k: s[k] for k in SETTINGS_UI},
             "answers": [{"key": e["key"], "question": e.get("question") or e["key"], "answer": e["answer"],
                          "legal": e.get("kind") == "legal" or e["key"] in answers_bank.LEGAL_KEYS, "auto_ok": bool(e.get("auto_ok"))} for e in answers_bank.load()],
             "cv": sorted(f.name for f in CV_DIR.glob("*.pdf")),

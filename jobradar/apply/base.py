@@ -28,23 +28,33 @@ TEXT_ONLY_KEYS = ("first_name", "last_name", "full_name", "email", "phone", "lin
 SUCCESS_URL = re.compile(r"confirm|thank|success|submitted|applied|/done", re.I)
 
 
-# Какое резюме под какой заголовок: первое совпадение. Файла нет в cv/: берём dev.pdf.
-CV_BY_TITLE = (("seo", r"\bseo\b|link ?build|affiliate"), ("gamedev", r"\bunity\b|game ?dev|gameplay|game (?:developer|programmer)"),
-               ("qa", r"\bqa\b|quality assurance|\btest(?:er|ing)\b|sdet"),
-               ("support", r"support|help ?desk|service desk|sys ?admin|system administrator|implementation"),
-               ("data", r"\bdata\b|analyst|analytics|\bbi\b"), ("ai", r"\bai\b|automation|prompt|\bllm\b|agent|low[- ]?code|no[- ]?code"),
-               ("frontend", r"front[- ]?end|\breact\b|\bui\b|\bux\b|web developer"), ("backend", r"back[- ]?end|python|node\.?js|nestjs|\bapi\b|golang|\bc#|\.net"))
+# Какое резюме под какой заголовок: первое совпадение. Файла нет в cv/: берём похожее из CV_INSTEAD, потом dev.pdf.
+CV_BY_TITLE = (("linkbuilding", r"link ?-?build|\boutreach\b|backlink|л[іи]нкб[іи]лд|аутрич"),
+               ("content", r"^(?!.*video).*(?:copy ?-?writ|content (?:manag|writ|edit|special|coord|assist|market|associate|operat)|\bwriter\b|\beditor\b|контент|коп[іи]райт|редактор)"),
+               ("seo", r"\bseo\b|affiliate"), ("gamedev", r"\bunity\b|game ?dev|gameplay|game (?:developer|programmer|designer)|roblox|level design"),
+               ("qa", r"\bqa\b|quality assurance|\btest(?:er|ing)\b|\btest (?:engineer|automation)|sdet"),
+               ("web", r"word ?press|woo ?commerce|shopify|webflow|elementor|web ?master|\bcms\b|\bweb ?site|веб-?майстер|верстальник"),
+               ("support", r"support|game operations|help ?desk|service desk|sys ?admin|system administrator|implementation|onboarding|customer success|п[іо]д?[дт]рим|техпод"),
+               ("marketing", r"^(?!.*\b(?:engineer|developer|analyst)\b).*(?:marketing|\bppc\b|\bsmm\b|media ?buy|paid (?:media|search|social|ads)|google ads|social media|user acquisition|таргетолог|маркетолог)"),
+               ("automation", r"\bn8n\b|zapier|\brpa\b|\bai (?:automation|workflow)|automation (?:specialist|expert|assistant)|(?:process|workflow) automation|"
+                              r"low[- ]?code|no[- ]?code|power (?:platform|apps|automate)"),
+               ("data", r"\bdata\b|analyst|analytics|\bbi\b"),
+               ("frontend", r"front[- ]?end|\breact\b|\bui\b|\bux\b|web developer"), ("backend", r"back[- ]?end|python|node\.?js|nestjs|\bapi\b|golang|\bc#|\.net"),
+               ("ai", r"\bai\b|automation|prompt|\bllm\b|agent"))  # последним: «NestJS Developer (AI-Assisted)» это backend
+CV_BY_ROLE = {"seo": "seo", "qa": "qa", "support": "support", "ops": "support", "data": "data", "ai_auto": "automation", "web": "web", "nocode": "automation",
+              "gamedev": "gamedev", "saas_support": "support", "content": "content", "linkbuilding": "linkbuilding", "ppc": "marketing", "marketing": "marketing",
+              "va": "automation", "ai_qa": "qa"}
+CV_INSTEAD = {"web": "frontend", "content": "seo", "linkbuilding": "seo", "marketing": "seo", "automation": "ai"}  # пока вариант не собран
 
 
 def pick_cv(job: dict) -> Path | None:
     title = (job.get("title") or "").lower()
-    name = next((n for n, rx in CV_BY_TITLE if re.search(rx, title)), None) \
-        or {"seo": "seo", "qa": "qa", "support": "support", "ops": "support", "data": "data"}.get(job.get("role_type") or "", "dev")
+    name = next((n for n, rx in CV_BY_TITLE if re.search(rx, title)), None) or CV_BY_ROLE.get(job.get("role_type") or "", "dev")
     if re.search(r"full[- ]?stack", title):
         name = "dev"
-    for p in (CV_DIR / f"{name}.pdf", CV_DIR / "dev.pdf"):
-        if p.exists():
-            return p
+    for n in (name, CV_INSTEAD.get(name, "dev"), "dev"):
+        if (CV_DIR / f"{n}.pdf").exists():
+            return CV_DIR / f"{n}.pdf"
     pdfs = sorted(CV_DIR.glob("*.pdf"))
     return pdfs[0] if pdfs else None
 

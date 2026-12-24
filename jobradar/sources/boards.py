@@ -4,22 +4,22 @@ from __future__ import annotations
 import html
 import json
 import re
-import threading
 import urllib.parse
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
 from jobradar.config import DATA, load_settings
-from jobradar.util import (HttpError, atomic_write_text, bind_cancel, cancelled, current_cancel, get_json, html_to_text, http_get, parse_date)
-from jobradar.sources import throttle
+from jobradar.util import (HttpError, atomic_write_text, cancelled, get_json, html_to_text, http_get, parse_date, polite)
+from jobradar.sources import rotation, throttle
 from jobradar.sources.common import job, monthly_usd, salary_str
 
 QUERIES = ["junior", "intern", "internship", "trainee", "graduate", "entry level", "werkstudent",
            "working student", "junior developer", "junior engineer", "junior qa", "technical support",
            "developer", "software engineer", "frontend", "backend", "full stack", "qa engineer", "tester",
            "support engineer", "customer support", "python", "javascript", "typescript", "react", "node",
-           "php", "data analyst", "seo", "wordpress", "web developer", "automation"]
+           "php", "data analyst", "seo", "wordpress", "web developer", "automation",
+           "support specialist", "no-code", "n8n", "unity", "content", "link building", "ppc", "ai engineer"]
 
 
 BOARD_BUDGET = 90  # секунд на один борд: дальше отдаём то, что успели собрать
@@ -29,63 +29,66 @@ def _over(t0: float, budget: int = BOARD_BUDGET) -> bool:
     return time.time() - t0 > budget or cancelled()  # дедлайн сбора отменяет и долгие борды
 
 
-HIMALAYAS_WORKERS = 4   # хост himalayas.app: до 4 запросов одновременно (общий лимит в util.HOST_LIMITS)
-HIMALAYAS_MIN_NEW = 3   # страница, принёсшая <= 2 новых ссылок, останавливает слово: дальше листать нечего
+HIMALAYAS_GAP = 1.3     # без ключа сайт даёт около 60 запросов в минуту на всех: идём медленнее, иначе 429 обрезает выдачу
+_himalayas_last = [0.0]
+HIMALAYAS_MIN_NEW = 3   # страница слова, принёсшая <= 2 новых ссылок, останавливает слово: дальше листать нечего
 
 
 def himalayas(want) -> list[dict]:
     t0 = time.time()
-    out, seen_all, seen = [], set(), set()
-    lock = threading.Lock()
+    out, seen_all, seen = throttle.FetchResult(), set(), set()
+    words = rotation.upcoming("himalayas", QUERIES, len(QUERIES))  # не успели до конца списка: в следующий раз начнём с этого места
     # 1) все Entry-level, открытые для Украины (до 40 страниц); 2) запросы по ключевым словам
-    sweeps = [({"seniority": "Entry-level", "country": "UA", "sort": "recent"}, 40)] + \
-             [({"q": q, "country": "UA", "sort": "recent"}, 5) for q in QUERIES]
-
-    def sweep(params, pages):
+    sweeps = [({"seniority": "Entry-level"}, 40)] + [({"q": q}, 5) for q in words]
+    done = sent = 0
+    for n, (params, pages) in enumerate(sweeps):
+        throttle.emit_partial(out[sent:])  # общий лимит времени не съест собранное
+        sent = len(out)
         for page in range(1, pages + 1):
             if _over(t0, 240):  # самый полезный борд: даём больше времени
-                return
-            url = "https://himalayas.app/jobs/api/search?" + urllib.parse.urlencode({**params, "page": page})
+                break
+            url = "https://himalayas.app/jobs/api/search?" + urllib.parse.urlencode(
+                {**params, "country": "UA", "sort": "recent", "page": page})
+            time.sleep(max(0.0, HIMALAYAS_GAP - (time.time() - _himalayas_last[0])))
+            _himalayas_last[0] = time.time()
             try:
-                data = get_json(url)
-            except HttpError:
-                return
-            except Exception:
-                return
-            jobs = data.get("jobs", [])
+                jobs = get_json(url).get("jobs", [])
+            except Exception as e:
+                out.error = str(e)[:200]
+                if isinstance(e, HttpError) and e.status in (403, 429):
+                    rotation.advance("himalayas", QUERIES, done)
+                    if not seen_all:
+                        raise
+                    return out  # лимит: отдаём собранное, источник помечается ошибкой и отдыхает
+                break
             fresh = 0
             for j in jobs:
                 link = (j.get("applicationLink") or j.get("guid") or "").split("?")[0]
                 if not link:
                     continue
-                with lock:
-                    if link not in seen_all:
-                        seen_all.add(link)
-                        fresh += 1
-                    if link in seen or not want(j.get("title", "")):
-                        continue
-                    seen.add(link)
+                if link not in seen_all:
+                    seen_all.add(link)
+                    fresh += 1
+                if link in seen or not want(j.get("title", "")):
+                    continue
+                seen.add(link)
                 locs = j.get("locationRestrictions") or []
                 loc = "Worldwide" if not locs else ("Ukraine+" if "Ukraine" in locs and len(locs) > 5 else ", ".join(locs[:8]))
-                jb = job(url=link, company=j.get("companyName"), title=j.get("title"), source="himalayas",
-                         location=f"Remote: {loc}", description=html_to_text(j.get("description")),
-                         posted_at=parse_date(j.get("pubDate")),
-                         salary=salary_str(j.get("minSalary"), j.get("maxSalary"), j.get("currency"), j.get("salaryPeriod")),
-                         salary_min_usd=monthly_usd(j.get("minSalary"), j.get("currency"), j.get("salaryPeriod")),
-                         seniority_hint=",".join(j.get("seniority") or []), remote=True)
-                with lock:
-                    out.append(jb)
-            if len(jobs) < 20 or fresh < HIMALAYAS_MIN_NEW:
-                return
-
-    ev = current_cancel()
-
-    def run(sw):
-        bind_cancel(ev)  # рабочие потоки пула тоже должны видеть отмену прогона
-        sweep(*sw)
-
-    with ThreadPoolExecutor(HIMALAYAS_WORKERS) as ex:
-        list(ex.map(run, sweeps))
+                out.append(job(url=link, company=j.get("companyName"), title=j.get("title"), source="himalayas",
+                               location=f"Remote: {loc}", description=html_to_text(j.get("description")),
+                               posted_at=parse_date(j.get("pubDate")),
+                               salary=salary_str(j.get("minSalary"), j.get("maxSalary"), j.get("currency"), j.get("salaryPeriod")),
+                               salary_min_usd=monthly_usd(j.get("minSalary"), j.get("currency"), j.get("salaryPeriod")),
+                               seniority_hint=",".join(j.get("seniority") or []), remote=True))
+            if not jobs or (n and fresh < HIMALAYAS_MIN_NEW):  # неполная страница ещё не конец: так сказано в описании API
+                break
+        else:
+            done += n > 0
+            continue
+        if _over(t0, 240):
+            break
+        done += n > 0
+    rotation.advance("himalayas", QUERIES, done)
     return out
 
 
@@ -119,7 +122,8 @@ def jobicy(want) -> list[dict]:
     if time.time() - cache.get("ts", 0) >= JOBICY_TTL or not raw:
         fresh, ok_n = [], 0
         for params in ({"count": 100, "industry": "dev"}, {"count": 100, "industry": "tech-support"},
-                       {"count": 100, "industry": "qa"}, {"count": 100, "level": "entry"}):
+                       {"count": 100, "industry": "qa"}, {"count": 100, "level": "entry"},
+                       *({"count": 100, "industry": i} for i in ("marketing", "copywriting", "admin", "supporting") if _beyond_it(want))):
             if cancelled():
                 break
             try:
@@ -157,10 +161,16 @@ def _rss(url: str):
     return root.iter("item")
 
 
+def _beyond_it(want) -> bool:
+    """В фильтрах включены направления вне IT (контент, маркетинг, ассистент)? Иначе эти разделы не качаем: всё равно отсеются."""
+    return any(want(t) for t in ("Marketing Assistant", "Content Manager", "Virtual Assistant", "Copywriter"))
+
+
 def wwr(want) -> list[dict]:
     out = []
     for cat in ("remote-programming-jobs", "remote-full-stack-programming-jobs", "remote-front-end-programming-jobs",
-                "remote-back-end-programming-jobs", "remote-customer-support-jobs", "remote-devops-sysadmin-jobs"):
+                "remote-back-end-programming-jobs", "remote-customer-support-jobs", "remote-devops-sysadmin-jobs",
+                *(("remote-sales-and-marketing-jobs", "all-other-remote-jobs") if _beyond_it(want) else ())):
         try:
             items = list(_rss(f"https://weworkremotely.com/categories/{cat}.rss"))
         except Exception:
@@ -365,23 +375,41 @@ def _rss_board(name: str, url: str, want) -> list[dict]:
     return out
 
 
-DOU_FEEDS = ("", "&category=Support", "&category=QA", "&category=Front+End", "&category=Node.js", "&category=Python", "&category=DevOps", "&category=SEO",
-             "&category=.NET", "&category=PHP", "&category=Java", "&category=Android", "&category=iOS%2FmacOS", "&category=Analyst", "&category=Data+Science",
-             "&category=Data+Engineer", "&category=AI%2FML", "&category=Sysadmin", "&category=Golang", "&category=C%2B%2B", "&category=Unity",
-             "&category=Project+Manager", "&category=Design", "&category=Marketing")
+DOU_CATEGORIES = ("Support", "QA", "Front End", "Node.js", "Python", "DevOps", "SEO", ".NET", "PHP", "Java", "Android", "iOS/macOS", "Analyst",
+                  "Data Science", "Data Engineer", "AI/ML", "SysAdmin", "Golang", "C++", "Unity", "Project Manager", "Design", "Marketing",
+                  "No-code", "ERP/CRM", "Assistant", "Copywriter", "Technical Writer", "Security", "Unreal Engine", "Flutter", "React Native",
+                  "Ruby", "Rust", "Salesforce", "DBA", "Embedded", "Blockchain", "Product Manager", "HR", "Sales", "Animator", "Artist", "Other")
+DOU_PER_RUN = 44  # лент разделов за прогон; при двух уровнях опыта весь круг за два прогона
+DOU_GAP = 1.0     # не чаще запроса в секунду
+
+
+def _dou_feeds() -> tuple[list[str], list[str]]:
+    """(общие ленты на каждый прогон, ленты разделов по кругу). Лента отдаёт только 25 свежих, поэтому нужны разделы."""
+    level = (load_settings().get("filters") or {}).get("level")
+    exp = ("0-1",) if level == "junior" else ("0-1", "1-3")
+    return [f"exp={e}&remote" for e in exp], [f"exp={e}&remote&category={urllib.parse.quote_plus(c)}" for c in DOU_CATEGORIES for e in exp]
 
 
 def dou(want) -> list[dict]:
     """DOU: удалённые вакансии для начинающих. Заголовок «Роль в Компания, $800–1200, Киев, віддалено».
     Откликаются на самом DOU под своим аккаунтом, поэтому такие вакансии идут в очередь «подай на сайте»."""
-    out, seen = [], set()
-    for extra in DOU_FEEDS:
+    t0, out, seen = time.time(), throttle.FetchResult(), set()
+    main, extra = _dou_feeds()
+    done = 0
+    for i, q in enumerate(main + rotation.upcoming("dou", extra, DOU_PER_RUN)):
+        if i and _over(t0):
+            break
         try:
-            items = list(_rss("https://jobs.dou.ua/vacancies/feeds/?exp=0-1&remote" + extra))
-        except Exception:
-            if not extra:
+            with polite("jobs.dou.ua", concurrency=1, gap=DOU_GAP):
+                items = list(_rss("https://jobs.dou.ua/vacancies/feeds/?" + q))
+        except Exception as e:
+            if not i:
                 raise  # не отвечает сам DOU: это ошибка источника, а не одного раздела
-            continue
+            out.error = str(e)[:200]
+            if isinstance(e, HttpError) and e.status in (403, 429):
+                break  # сайт просит остановиться: отдаём собранное
+            items = []
+        done += i >= len(main)
         for it in items:
             link = (it.findtext("link") or "").split("?")[0]
             raw = html.unescape(it.findtext("title") or "").replace("\xa0", " ").strip()
@@ -393,6 +421,7 @@ def dou(want) -> list[dict]:
             money = next((p for p in parts[1:] if "$" in p), "")
             out.append(job(url=link, company=parts[0], title=title.strip(), source="dou", location="Remote, Ukraine", salary=money or None,
                            description=html_to_text(it.findtext("description")), posted_at=parse_date(it.findtext("pubDate")), remote=True))
+    rotation.advance("dou", extra, done)
     return out
 
 

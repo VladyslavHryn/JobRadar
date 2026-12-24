@@ -14,6 +14,7 @@ Finds remote junior IT jobs open to people in Ukraine and sends applications in 
 - Drops what does not fit: office and hybrid roles, other countries, senior titles, heavy experience requirements.
 - An AI checks every remaining job, picks a CV and writes form answers using only your facts.
 - Fills in and submits application forms. Captchas, email codes and new questions are handed to you.
+- Sorts your queue best first and prepares letters ahead, so a manual application takes two clicks.
 - Reads replies in Gmail and drafts emails. An email is sent only when you press the button.
 - Panel in English, Ukrainian and Russian, with Telegram notifications.
 
@@ -51,7 +52,7 @@ Open **Profile** and fill in:
 - **Contacts, education, experience, English level, skills.**
 - **What job you want**, for example `QA or technical support roles`. Empty means any junior IT job.
 - **Terms:** minimum monthly pay (empty means the app asks for 1000 USD) and when you can start.
-- **CV:** `dev.pdf` is required. `backend.pdf`, `frontend.pdf`, `support.pdf`, `qa.pdf`, `data.pdf`, `ai.pdf`, `seo.pdf` are optional and picked by job title.
+- **CV:** `dev.pdf` is required. `backend.pdf`, `frontend.pdf`, `support.pdf`, `qa.pdf`, `data.pdf`, `ai.pdf`, `seo.pdf`, `web.pdf`, `content.pdf`, `linkbuilding.pdf`, `marketing.pdf`, `automation.pdf`, `gamedev.pdf` are optional and picked by job title.
 - **Facts about me:** the AI writes only from this text and your CV. Template:
 
 ```
@@ -75,7 +76,7 @@ Press **Save profile**, go to **Today** and press **Find and apply**.
 
 On the first start the main screen asks which jobs you want; you can change it any time in **Profile → Filters**:
 
-- **Fields:** IT (development, QA, support, data, SEO), electronics and radio, economics and finance, marketing, design, operations.
+- **Fields:** IT (development, QA, support, data, SEO, AI automation, WordPress, no-code, game development, SaaS support), content, link building, PPC, virtual assistant, electronics and radio, economics and finance, marketing, design, operations.
 - **Your own job titles**, for example `radio engineer, economist`.
 - **Level:** explicit junior only, also jobs with no stated level, or also up to 2 years of experience.
 - **Cities** where office or hybrid work is fine (empty means remote only).
@@ -92,7 +93,7 @@ Your main CV is uploaded as `dev.pdf`, whatever your profession. Outside IT expe
 
 In **Profile → Official platform access** connect Djinni and Himalayas: their own page opens and you grant access, the app never sees your password.
 
-- **Djinni:** jobs are searched through Djinni's official MCP server. The app drafts the letter and screening answers; you read them and press Send.
+- **Djinni:** jobs are read from Djinni's public feeds even without connecting. Once connected, its official MCP server is searched too, and the app drafts the letter and screening answers; you read them and press Send.
 - **Himalayas:** direct links to employers' application forms.
 
 ## Gmail (optional)

@@ -12,7 +12,7 @@ SENIOR = re.compile(r"\b(senior|sr\.?|lead(?!\s+(?:gen|generation|time)\b)|staff
                     r"director|vp|vice president|chief|architect|manager|mid[- ]?level|middle|expert)\b", re.I)
 HIGH_TITLE = re.compile(r"\b(director|vp|vice president|chief|architect|principal)\b", re.I)
 SENIOR2 = re.compile(r"\b(senior|sr\.?|lead(?!\s+(?:gen|generation|time)\b)|staff(?!\s+augmentation\b)|principal|head of)\b", re.I)
-JUNIOR_MANAGER_OK = re.compile(r"\bjunior\b.*\bmanager\b|\bmanager\b.*\bjunior\b", re.I)
+JUNIOR_MANAGER_OK = re.compile(r"\b(?:junior|trainee|intern)\b.*\bmanager\b|\bmanager\b.*\b(?:junior|trainee|intern)\b", re.I)
 _JUNIOR_BASE = re.compile(r"\b(junior|jr\.?|intern|interns|internship|trainee|graduate|grad|entry[- ]level|"
                           r"werkstudent|working student|apprentice|apprenticeship|praktikant|praktikum|"
                           r"stagiaire|stażysta|staż|beginner|early career|new grad|"
@@ -184,8 +184,10 @@ def en_high(full: str):
         if g in ("c1", "c2"):
             pre = full[max(0, m.start() - 14):m.start()]
             post = full[m.end():m.end() + 14]
-            if re.search(r"b2\s*(?:[-–/]|or|to|and)\s*$", pre, re.I) or re.match(r"\s*(?:[-–/]|or|to|and)\s*b2\b", post, re.I):
+            if re.search(r"b2\+?\s*(?:[-–/]|or|to|and)\s*$", pre, re.I) or re.match(r"\s*(?:[-–/]|or|to|and)\s*b2\b", post, re.I):
                 continue
+        if g == "bilingual" and re.search(r"ukrainian|україн", full[m.end():m.end() + 40], re.I):
+            continue  # «Bilingual: Ukrainian (native) and English (B2+)»
         if _soft_near(full, m):
             continue
         return m
@@ -202,7 +204,7 @@ def lang_req(full: str):
 
 _NUMW = "one|two|three|four|five|six|seven|eight|nine|ten"
 _NUMMAP = {w: i + 1 for i, w in enumerate(_NUMW.split("|"))}
-YEARS = re.compile(rf"(?<![\w.])(?P<n>\d{{1,2}}|{_NUMW})\s*\+?\s*(?:(?:-|–|to)\s*(?:\d{{1,2}}|{_NUMW})\s*\+?\s*)?"
+YEARS = re.compile(rf"(?<![\w.])(?<!\d,)(?P<n>\d{{1,2}}(?:[.,]\d)?|{_NUMW})\s*\+?\s*(?:(?:-|–|to)\s*(?:\d{{1,2}}|{_NUMW})\s*\+?\s*)?"
                    rf"(?P<unit>years?|yrs?|роки|років|рік|рок|року|года|годa|год|лет|months?|місяц\w*|месяц\w*)\b"
                    r"(?=(?P<ctx>.{0,80}))", re.I | re.S)
 GERMAN_TEXT = re.compile(r"\b(und|wir|für|mit|deine|dich|bei uns|aufgaben|anforderungen|kenntnisse)\b", re.I)
@@ -233,18 +235,45 @@ HARD_LEVEL = re.compile(r"\b(?:mid|middle|senior|lead|staff)[- ]level\b|\bseason
                         r"\b(?:several|multiple|many|\d\+) years\b|\byears of (?:\w+ ){0,3}experience\b", re.I)
 
 
+_OUR_YEARS = re.compile(r"\b(?:we have|we've|we bring|(?:company|team|agency|studio) (?:has|with))\b[^.;\n]{0,40}$", re.I)
+_YEARS_BEFORE = re.compile(rf"(?:(\d{{1,2}})(?:[.,]\d)?|\b({_NUMW}))\s*\+?\s*$", re.I)
+
+
+def hard_level(desc: str) -> str | None:
+    """Фраза «ищут опытного» или None. Срок цифрой судит min_years: «2+ years» при пороге три года и
+    «we have 15 years of experience» здесь уже не повод для отказа."""
+    text = desc[:8000]
+    for m in HARD_LEVEL.finditer(text):
+        at = m.group(0).lower().find("years")
+        num = _YEARS_BEFORE.search(text[max(0, m.start() + at - 12):m.start() + at]) if at >= 0 else None
+        if num:
+            n = int(num.group(1)) if num.group(1) else _NUMMAP[num.group(2).lower()]
+            pre, post = text[max(0, m.start() - 60):m.start() + at], text[m.start() + at + 5:m.end() + 80]
+            if n < _years_limit() or _OUR_YEARS.search(pre) or _OR_PROOF.search(post) or _PLUS_POST.search(post) \
+                    or _TOO_MUCH.search(post) or _NEG_PRE.search(_YEARS_BEFORE.sub("", pre)):
+                continue
+        return m.group(0)
+    return None
+
+
+def _level_title(title: str) -> str:
+    """Название для проверок уровня: в выбранном направлении «Content Manager» рядовая должность (prefs.level_title)."""
+    return getattr(prefs, "level_title", lambda t: t)(title)
+
+
 def title_candidate(title: str) -> bool:
     """Дешёвый префильтр до загрузки описания."""
     if not title:
         return False
     if any(hit for r, hit in prefs.own_rules({"title": title}, "always") if r.get("field") == "title"):
         return True
-    if prefs.on("senior") and ((SENIOR.search(title) and not JUNIOR_MANAGER_OK.search(title) and not JUNIOR.search(title))
-                               or SENIOR2.search(title)):
+    level = _level_title(title)  # «Content Manager» в выбранном направлении: рядовая должность
+    if prefs.on("senior") and ((SENIOR.search(level) and not JUNIOR_MANAGER_OK.search(level) and not JUNIOR.search(level))
+                               or SENIOR2.search(level)):
         return False
-    if prefs.on("manager") and (re.search(r"\bhead\b", title, re.I) or HIGH_TITLE.search(title)):
+    if prefs.on("manager") and (re.search(r"\bhead\b", level, re.I) or HIGH_TITLE.search(level)):
         return False
-    if prefs.on("level_title") and NOT_ENTRY_TITLE.search(title) and not JUNIOR.search(title):
+    if prefs.on("level_title") and NOT_ENTRY_TITLE.search(level) and not JUNIOR.search(level):
         return False
     return bool(role_type(title)) or not prefs.on("non_it")
 
@@ -260,7 +289,7 @@ NOT_ENTRY_TITLE = re.compile(r"\b(?:(?:level|tier|engineer|developer|specialist|
                              r"architect|expert|advisor|evangelist|security|penetration|forward deployed|fde|"
                              r"applied ai|research scientist|founding)\b", re.I)
 NOT_IT_ENGINEER = re.compile(r"\b(sales engineer|pre-?sales|patent|actuarial|mechanical|hardware|electrical|"
-                             r"civil|chemical|manufacturing|field engineer|gtm)\b", re.I)
+                             r"civil|chemical|manufacturing|field engineer)\b", re.I)
 EU_COUNTRIES = re.compile(r"\b(espoo|helsinki|oslo|copenhagen|gothenburg|hamburg|frankfurt|cologne|stuttgart|lyon|milan|"
                           r"rome|porto|valencia|rotterdam|utrecht|eindhoven|brussels|antwerp|geneva|basel|lausanne|edinburgh|"
                           r"glasgow|manchester|birmingham|bristol|cambridge|oxford|cork|galway|wroclaw|gdansk|poznan|lodz|"
@@ -273,13 +302,16 @@ EU_COUNTRIES = re.compile(r"\b(espoo|helsinki|oslo|copenhagen|gothenburg|hamburg
                           r"united kingdom|uk|england|london|scotland|turkey|istanbul)\b", re.I)
 
 
-_NEG_PRE = re.compile(r"(?:less than|fewer than|up to|max(?:imum)?(?: of)?|at most|under|не более|не больше|"
+_NEG_PRE = re.compile(r"(?:less than|fewer than|no(?:t)? more than|up to|max(?:imum)?(?: of)?|at most|under|не более|не больше|"
                       r"менше ніж|не більше|до)\s*$", re.I)
 _COMPANY_AGE = re.compile(r"\b(company|founded|history|old|age|warranty|established|since|we have been)\b", re.I)
 _SELF_MARK = re.compile(r"\b(we have|we've|we are|we've been|our (?:company|team|agency|firm|studio|business|clients?|"
                         r"\w+)|the company has|company has|for over|for more than)\b", re.I)
 _CAND_MARK = re.compile(r"\b(you|your|candidate|ideal|looking for|required|must|requirements?|need)\b", re.I)
 _PLUS_POST = re.compile(r"^[^.;\n]{0,30}?\b(plus|nice to have|bonus|advantage)\b", re.I | re.S)
+_DEGREE_POST = re.compile(r"^\W*(?:college|university|bachelor\S*|undergraduate|academic)?\s*(?:degree|diploma)\b", re.I)
+_OR_PROOF = re.compile(r"^[^.;\n]{0,60}?\bor\b(?: an?)?(?: \w+){0,2} (?:portfolio|pet[- ]projects?|side projects?|personal projects?|graduate(?! degree)|self[- ]taught)\b", re.I)
+_TOO_MUCH = re.compile(r"^.{0,60}?\b(?:won't|will not|cannot|can't|not) be considered\b", re.I | re.S)
 
 
 def min_years(desc: str) -> int | None:
@@ -299,8 +331,14 @@ def min_years(desc: str) -> int | None:
             continue  # «We have 15 years of experience» — про компанию
         if _PLUS_POST.search(ctx):
             continue  # «3 years is a plus»
+        if _DEGREE_POST.match(ctx):
+            continue  # «4 year college degree» — срок учёбы
+        if _OR_PROOF.search(ctx):
+            continue  # «3 years or a strong portfolio» — стаж можно заменить проектами
+        if re.search(r"(?:more than|over)\s*$", pre) and _TOO_MUCH.search(ctx):
+            continue  # «candidates with more than 3 years won't be considered» — верхняя граница
         raw = m.group("n").lower()
-        n = int(raw) if raw.isdigit() else _NUMMAP[raw]
+        n = _NUMMAP.get(raw) or int(float(raw.replace(",", ".")))
         if m.group("unit").lower().startswith(("month", "місяц", "месяц")):
             n //= 12
         if 0 < n < 30:
@@ -320,6 +358,44 @@ UA_OTHER_CITY = re.compile(r"\b(lviv|kharkiv|odesa|odessa|dnipro|zaporizhzhia|vi
 HYBRID = re.compile(r"\b(onsite|on-site|on site|hybrid|in[- ]office|гібрид|гибрид)\b|офіс", re.I)
 OR_REMOTE = re.compile(r"(?<![:\w])\s*\b(?:fully )?remote\b\s*(?:/|\||,|;|\bor\b)|(?:/|\||,|;|\bor\b)\s*(?:fully )?remote\b", re.I)
 UA_PLACE = re.compile(r"\b(ukraine|україна|kyiv|kiev|київ|lviv|kharkiv|odesa|odessa|dnipro|львів|харків|одеса|дніпро)\b", re.I)
+
+
+_TITLE_REMOTE = re.compile(r"\b(?:fully )?remote\b(?! (?:support|access|sensing|monitoring|control|site|hands))|\bвіддалено\b|\bудал[её]нно\b", re.I)
+_FORMAT_REMOTE = re.compile(r"\b(?:opportunity|option|possibility) (?:to work|of working) remotely\b|\b(?:office\w*|hybrid)(?: \w+)? or (?:fully )?remote(?: work)?\b|"
+                            r"\bremote or (?:hybrid|office)|\bформат\w*(?: роботи| работы)?\s*[—–:-]\s*(?:віддален|удал[её]н|remote)|"
+                            r"\b(?:у|в) віддаленому форматі\b|\bвіддалений або (?:гібридн|офіс)|\bпрацювати віддалено\b", re.I)
+
+
+_UKRAINIAN_REQ = re.compile(r"\bukrainian\s*(?:language\s*)?(?:\(|-|–|:)?\s*(?:proficien|fluent|native|c1|c2|b2)|\b(?:fluent|native|proficient)(?: in)? ukrainian\b(?! (?:or|/))|"
+                            r"\bукраїнськ\w+(?: мов\w+)?\s*(?:\(|-|–|—|:)?\s*(?:вільн|рідн|досконал)", re.I)
+
+
+def _open_location(title: str, location: str, desc: str) -> str:
+    """Локация «Ukraine» или «Europe» без слова remote, а удалёнка названа в заголовке или в условиях: дописываем её сами."""
+    if REMOTE.search(location) and not ALLOW_LOC.search(location) and not HYBRID.search(location) and _UKRAINIAN_REQ.search(desc):
+        return "Remote, Ukraine"  # «Remote: Bratislava», но требуют свободный украинский: ищут людей из Украины
+    if not location.strip() or REMOTE.search(location) or HYBRID.search(location) or not ALLOW_LOC.search(location):
+        return location
+    if _TITLE_REMOTE.search(title) or (UA_PLACE.search(location) and _FORMAT_REMOTE.search(desc)):
+        return f"{location}, remote"
+    return location
+
+
+_BARE_REMOTE = re.compile(r"\s*(?:fully )?(?:remote|remote job|anywhere)(?: \((?:fully )?remote\))?\s*", re.I)
+_DESC_PLACE = re.compile(r"(?:^|[\n.;•*|>])\s*(?:job |work |duty )?location\s*\**\s*:\s*\**\s*([^\n<]{2,80})", re.I)
+
+
+def _place_in_text(location: str, desc: str) -> str | None:
+    """В поле места одно «Remote», а в тексте строка «Location: Zürich, CH» или «Remote (US or Canada)»: чужая страна названа."""
+    if not _BARE_REMOTE.fullmatch(location):
+        return None
+    m = _DESC_PLACE.search(desc[:4000])
+    place = m.group(1).strip() if m else ""
+    if not place or ALLOW_LOC.search(place) or UA_PLACE.search(place) or re.search(r"\bor (?:fully )?remote\b", place, re.I):
+        return None
+    if COUNTRIES_NOT_UA.search(re.split(r"[.!;]\s", place)[0]) or re.search(r", (?!UA\b)[A-Z]{2}\s*$", place):
+        return place
+    return None
 
 
 def location_ok(location: str, desc: str, remote_flag: bool | None, relaxed: bool = False) -> tuple[bool, str]:
@@ -413,6 +489,28 @@ SUPPORT_IT_DESC = re.compile(r"\b(technical support|saas|software|api|troublesho
                              r"ticketing|jira|zendesk|application support|it support)\b", re.I)
 
 
+_TZ_TITLE = re.compile(r"\btime ?zones?\b|\b(?:hours|overlap)\b|\b(?:US|UK|Singapore|EST|PST) time\b|\bmarkets?\b|\bGEO\b", re.I)
+
+
+def title_country(title: str, location: str) -> str | None:
+    """Хвост названия, если в нём чужая страна: «Data Analyst - Remote USA». Часовой пояс («US West Timezone Overlap»), рынок («US Market»)
+    и список, где есть Европа («(Europe, Asia)»), не ограничение; Украина в локации важнее, если в хвосте нет remote/only."""
+    if not re.search(r"[,(\-–|]", title):
+        return None
+    tail = re.split(r"[,(\-–|]", title)[-1]
+    if not COUNTRIES_NOT_UA.search(tail) or ALLOW_LOC.search(tail):
+        return None
+    group = re.search(r"\(([^()]*)\)?\s*$", title)
+    whole = group.group(1) if group else tail
+    if _TZ_TITLE.search(whole):  # пояс отбрасываем, но «Remote (Philippines) | US Hours» остаётся Филиппинами
+        return title_country(title[:title.rfind(whole)].rstrip(" ,(-–|"), location)
+    if ALLOW_LOC.search(whole) or re.search(r"\bor remote\b", whole, re.I):
+        return None
+    if UA_PLACE.search(location or "") and not re.search(r"\b(?:remote|only|based)\b", tail, re.I):
+        return None
+    return tail.strip()
+
+
 def _years_limit() -> int:
     """С какого требования опыта вакансия не подходит."""
     return 3 if prefs.get()[0]["level"] == "two" else 2
@@ -435,11 +533,12 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
         need[r["field"]] = need.get(r["field"], False) or hit
     if not all(need.values()):
         return False, "своё правило: нет обязательных слов"
-    if prefs.on("senior") and SENIOR.search(title) and not JUNIOR_MANAGER_OK.search(title) and not JUNIOR.search(title):
+    level = _level_title(title)
+    if prefs.on("senior") and SENIOR.search(level) and not JUNIOR_MANAGER_OK.search(level) and not JUNIOR.search(level):
         return False, "сеньорный заголовок"
-    if prefs.on("senior") and SENIOR2.search(title):
+    if prefs.on("senior") and SENIOR2.search(level):
         return False, "сеньорный заголовок"
-    if prefs.on("manager") and (HIGH_TITLE.search(title) or (re.search(r"\bmanager\b", title, re.I) and not JUNIOR_MANAGER_OK.search(title))):
+    if prefs.on("manager") and (HIGH_TITLE.search(level) or (re.search(r"\bmanager\b", level, re.I) and not JUNIOR_MANAGER_OK.search(level))):
         return False, "сеньорный/управленческий заголовок"
     if prefs.on("remote") and re.search(r"\(hy(?:brid)?\b|\bhybrid\b|\bon-?site\b", title, re.I) and not prefs.own_city(f"{title} {j.get('location', '')}"):
         return False, "гибрид/офис в заголовке"
@@ -462,20 +561,23 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
     if prefs.on("non_it") and rt == "support" and SUPPORT_NONIT.search(title) and not SUPPORT_IT_TITLE.search(title) \
             and not SUPPORT_IT_DESC.search(desc[:3000]):
         return False, "не IT (клиентский саппорт без IT-контекста)"
-    tail = re.split(r"[,(\-–|]", title)[-1] if re.search(r"[,(\-–|]", title) else ""
-    if prefs.on("country") and tail and COUNTRIES_NOT_UA.search(tail) and not ALLOW_LOC.search(tail):
-        return False, f"страна в заголовке: {tail.strip()[:40]}"
-    ok, why = location_ok(j.get("location", ""), desc, j.get("remote"), relaxed_loc)
+    tail = title_country(title, j.get("location", "")) if prefs.on("country") else None
+    if tail:
+        return False, f"страна в заголовке: {tail[:40]}"
+    place = prefs.on("country") and _place_in_text(j.get("location") or "", desc)
+    if place:
+        return False, f"remote только для: {place[:60]}"
+    ok, why = location_ok(_open_location(title, j.get("location") or "", desc), desc, j.get("remote"), relaxed_loc)
     if not ok:
         return False, why
     j["_loc_soft"] = why == "soft"
     hint = (j.get("seniority_hint") or "").lower()
     j["_level"] = "title"
-    if not JUNIOR.search(title) and "entry" not in hint and "intern" not in hint:
-        if prefs.on("level_title") and NOT_ENTRY_TITLE.search(title):
+    if not JUNIOR.search(level) and "entry" not in hint and "intern" not in hint:
+        if prefs.on("level_title") and NOT_ENTRY_TITLE.search(level):
             return False, "уровень выше джуна в заголовке"
         y0 = min_years(desc)
-        hard = HARD_LEVEL.search(desc[:8000])
+        hard = hard_level(desc)
         if prefs.on("level_desc") and y0 is not None and y0 >= _years_limit():
             return False, f"опыт {y0}+ лет"
         if y0 is not None:
@@ -483,7 +585,7 @@ def check(j: dict, max_age_days: int = 30, relaxed_loc: bool = True) -> tuple[bo
         elif ENTRY_DESC.search(desc):
             j["_level"] = "desc_words"
         elif prefs.on("level_desc") and hard and not j.get("_ua_friendly"):
-            return False, f"ищут опытного: «{hard.group(0)[:50]}»"
+            return False, f"ищут опытного: «{hard[:50]}»"
         elif rt == "support":
             j["_level"] = "support"
         elif j.get("_ua_friendly"):

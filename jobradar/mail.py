@@ -6,7 +6,7 @@
      -> Credentials -> OAuth client ID -> тип «Desktop app» -> скачать JSON.
   2) Сохранить скачанный файл как data/gmail_client.json (папка data/ не коммитится).
   3) кнопка «Подключить» в разделе «Профиль» (или python cli.py gmail-auth; откроется браузер, согласие даёшь сам; токен ляжет в data/gmail_token.json)
-Что хранится: id письма, дата, тема, домен отправителя, тип и срок. Тексты писем не сохраняются, ИИ письма не видит.
+Что хранится: id письма, дата, тема, домен отправителя, адрес для ответа (если он живой, нужен для напоминаний), тип и срок. Тексты писем не сохраняются, ИИ письма не видит.
 """
 from __future__ import annotations
 
@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS mail_events (
   subject TEXT,
   from_domain TEXT,
   matched_by TEXT,
-  deadline TEXT              -- срок из письма (тестовое, приглашение), как написано
+  deadline TEXT,             -- срок из письма (тестовое, приглашение), как написано
+  reply_to TEXT              -- живой адрес работодателя, не no-reply
 );
 CREATE INDEX IF NOT EXISTS ix_mail_job ON mail_events(job_id);
 """
@@ -61,11 +62,13 @@ _RX = {
     # код проверки почты (Greenhouse и др.): заявка НЕ принята, пока код не введён на сайте. Это не подтверждение
     "verification": re.compile(r"security code|verification code|verify your (?:email|e-mail)|confirm your (?:email|e-mail)|one-time (?:code|password)", re.I),
     "rejection": re.compile(r"unfortunately|not (?:be )?moving forward|will not be (?:moving|proceeding)|decided to (?:move|proceed|go) (?:forward )?with (?:other|another)|"
-                            r"regret to inform|not (?:been )?(?:selected|successful)|(?:have )?(?:chosen|decided) not to|won't be (?:moving|proceeding|progressing)|unable to (?:move|proceed|offer)|"
+                            r"regret to inform|not (?:been )?(?:selected|successful)|(?:have |we.ve )?(?:chosen|decided) (?:not to|to not)|(?:won't|will not) be (?:moving|proceeding|progressing|advancing|continuing|considered)|unable to (?:move|proceed|offer)|"
+                            r"not (?:to )?(?:move|proceed|progress|advance|continue)(?: you| your \w+)? (?:forward|further|to the next)|not (?:advancing|continuing with) your|"
+                            r"(?:moving|move|proceed\w*|going) (?:ahead|forward) with (?:other|another|candidates (?:who|that)|someone)|(?:more|most) closely (?:match|align|fit)|"
                             r"pursue other candidates|other candidates (?:whose|who)|not be progressing|no longer (?:considering|being considered)|position has been filled|not a (?:fit|match)|"
                             r"к сожалению|відмов|на жаль", re.I),
     "test": re.compile(r"assessment|take-?home|coding (?:challenge|test|exercise)|technical (?:task|test|challenge)|test task|hackerrank|codility|"
-                       r"codesignal|testgorilla|тестов(?:ое|е) завдан|тестов(?:ое|ое) задан", re.I),
+                       r"codesignal|testgorilla|(?:first|trial|paid|test) (?:task|assignment)\b|тестов(?:ое|е) завдан|тестов(?:ое|ое) задан", re.I),
     # приглашение = конкретное предложение назначить время, а не слово «interview» в автоответе
     "interview": re.compile(r"(?:we(?:'d| would) like to|would like to|want to) (?:invite|schedule|set up|arrange|speak|chat|talk)|"
                             r"invite you (?:to (?:an? |the |our )?(?:[\w-]+ ){0,3}?(?:interview|call|chat|meeting|conversation|screening)\b|to (?:schedule|book|speak|talk|meet)\b)|invitation to (?:an? )?(?:interview|call)|"
@@ -142,7 +145,7 @@ def body_text(payload: dict) -> str:
 # «если тебя не выберут…», «наш процесс включает тест»: рассказ о процессе в автоответе, а не решение
 _HYPOTHETIC = re.compile(r"\bif (?:you|your|we|not|selected|there)\b|\bshould (?:you|your|we)\b|in (?:the event|case)|\bmay (?:be|include|contact|reach|invite|ask)|"
                          r"\b(?:hiring|interview|recruit\w+|selection|application) process\b|next steps? (?:may|could|usually|typically|include)|only (?:those|candidates|selected)", re.I)
-_TEST_ASK = re.compile(r"(?:complete|take|submit|start|finish|attached|invit\w+|sent you|sending you|link to|access)\b.{0,80}(?:assessment|take-?home|coding (?:challenge|test|exercise)|technical (?:task|test|challenge)|test task|hackerrank|codility|codesignal|testgorilla)|"
+_TEST_ASK = re.compile(r"(?:complete|take|submit|start|finish|attached|invit\w+|sent you|sending you|link to|access)\b.{0,80}(?:assessment|take-?home|coding (?:challenge|test|exercise)|technical (?:task|test|challenge)|test task|hackerrank|codility|codesignal|testgorilla|(?:first|trial|paid|test) (?:task|assignment)\b)|"
                        r"(?:complete|take) (?:our|the|this|a) (?:[\w-]+ )?challenge|"
                        r"тестов(?:ое|е) завдан|тестов(?:ое|ое) задан", re.I)
 
@@ -280,6 +283,27 @@ def match_application(apps: list[dict], from_hdr: str, subject: str, snippet: st
     return top, ("company" if len(same) == 1 else "company+nearest")
 
 
+_FORM_MAIL = {"applytojob.com": "jazzhr", "greenhouse-mail.io": "greenhouse", "ashbyhq.com": "ashby", "lever.co": "lever", "breezy-mail.com": "breezy",
+              "workablemail.com": "workable", "teamtailor-mail.com": "teamtailor", "smartrecruiters.com": "smartrecruiters"}
+
+
+def match_by_form(apps: list[dict], from_hdr: str, received: datetime, confirmed: set[int]) -> dict | None:
+    """Письмо подписано юридическим именем («Acme Holding»), а в базе имя доски («acme-jobs»). Та же система найма, письмо сразу после отправки
+    и такой неподтверждённый отклик один: это он. Двое и больше: не гадаем."""
+    dom = parseaddr(from_hdr)[1].split("@")[-1].lower()
+    ats = next((a for d, a in _FORM_MAIL.items() if dom == d or dom.endswith("." + d)), None)
+    near = [a for a in apps if ats and a.get("ats") == ats and a["job_id"] not in confirmed and a.get("when")
+            and timedelta(minutes=-2) <= received - a["when"] <= timedelta(minutes=10)]
+    return near[0] if len({a["job_id"] for a in near}) == 1 else None
+
+
+def reply_address(headers: dict) -> str:
+    """Адрес, на который работодателю можно ответить. Робот (no-reply): пусто."""
+    from jobradar.outbox import NOREPLY
+    addr = parseaddr(headers.get("reply-to") or headers.get("from", ""))[1].lower()
+    return addr if "@" in addr and not NOREPLY.search(addr) else ""
+
+
 def outside_company(from_hdr: str, subject: str, snippet: str) -> str:
     """Компания из письма «получили ваш отклик», которого нет в базе (подал не через программу). Пусто: не такое письмо.
     Только письма от систем найма и доменов .careers: рассылки и магазины сюда не попадают."""
@@ -315,7 +339,7 @@ def add_outside(con, company: str, subject: str, received_iso: str, mid: str) ->
 def _apps(con, days: int) -> list[dict]:
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     rows = con.execute(
-        "SELECT a.id app_id, a.job_id, a.outcome, a.submitted_at, a.created_at, a.notes, j.company, j.title, j.status, a.mode "
+        "SELECT a.id app_id, a.job_id, a.outcome, a.submitted_at, a.created_at, a.notes, j.company, j.title, j.status, j.ats, a.mode "
         "FROM applications a JOIN jobs j ON j.id=a.job_id "
         "WHERE (a.submitted_at IS NOT NULL OR a.notes LIKE ?) AND COALESCE(a.submitted_at, a.created_at) >= ?",
         (db.CLICK_MARK + "%", since)).fetchall()
@@ -346,8 +370,10 @@ def apply_event(con, app: dict, kind: str, received_iso: str) -> None:
 
 def _ensure(con) -> None:
     con.executescript(SCHEMA)
-    if "deadline" not in {r[1] for r in con.execute("PRAGMA table_info(mail_events)")}:
-        con.execute("ALTER TABLE mail_events ADD COLUMN deadline TEXT")
+    have = {r[1] for r in con.execute("PRAGMA table_info(mail_events)")}
+    for col in ("deadline", "reply_to"):
+        if col not in have:
+            con.execute(f"ALTER TABLE mail_events ADD COLUMN {col} TEXT")
 
 
 _SYNC_LOCK = threading.Lock()
@@ -364,6 +390,7 @@ def _sync(days: int, max_messages: int) -> dict:
         _ensure(con)
         apps = _apps(con, 60)
         known = {r[0] for r in con.execute("SELECT message_id FROM mail_events")}
+        confirmed = {r[0] for r in con.execute("SELECT job_id FROM mail_events WHERE kind='confirmation'")}
     res = {"scanned": 0, "matched": 0, "by_kind": {}, "need_code": 0}
     verif: dict[int, dict] = {}  # job_id -> отклик, которому пришёл код проверки в этом прогоне
     ids, page = [], None
@@ -377,7 +404,7 @@ def _sync(days: int, max_messages: int) -> dict:
         if mid in known:
             continue
         try:
-            m = _api(f"messages/{mid}", {"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]})
+            m = _api(f"messages/{mid}", {"format": "metadata", "metadataHeaders": ["From", "Reply-To", "Subject", "Date"]})
         except Exception as e:  # одно письмо не должно ронять сверку
             log.warning("gmail %s: %s", mid, e)
             continue
@@ -389,6 +416,8 @@ def _sync(days: int, max_messages: int) -> dict:
         except Exception:
             received = datetime.fromtimestamp(int(m.get("internalDate", "0")) / 1000, tz=timezone.utc)
         app, how = match_application(apps, frm, subj, snippet, received)
+        if not app and classify(subj, snippet) == "confirmation" and (app := match_by_form(apps, frm, received, confirmed)):
+            how = "ats+time"
         if not app and (who := outside_company(frm, subj, snippet)):
             with db.db() as con:
                 app = add_outside(con, who, subj, received.isoformat(), mid)
@@ -405,12 +434,14 @@ def _sync(days: int, max_messages: int) -> dict:
         kind = classify(subj, text)
         deadline = find_deadline(text) if kind in ("test", "interview") else None
         with db.db() as con:
-            con.execute("INSERT OR IGNORE INTO mail_events(message_id,received_at,job_id,app_id,kind,subject,from_domain,matched_by,deadline) "
-                        "VALUES(?,?,?,?,?,?,?,?,?)", (mid, received.isoformat(), app["job_id"], app["app_id"], kind, subj[:160],
-                                                      parseaddr(frm)[1].split("@")[-1].lower(), how, deadline))
+            con.execute("INSERT OR IGNORE INTO mail_events(message_id,received_at,job_id,app_id,kind,subject,from_domain,matched_by,deadline,reply_to) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?)", (mid, received.isoformat(), app["job_id"], app["app_id"], kind, subj[:160],
+                                                        parseaddr(frm)[1].split("@")[-1].lower(), how, deadline, reply_address(h)))
             if kind not in ("other", "verification"):
                 apply_event(con, app, kind, received.isoformat())
         res["matched"] += 1
+        if kind == "confirmation":
+            confirmed.add(app["job_id"])
         if kind in ("test", "interview") and received > datetime.now(timezone.utc) - timedelta(days=5):
             try:  # сразу, не дожидаясь итога прогона
                 from jobradar import telegram
@@ -421,7 +452,47 @@ def _sync(days: int, max_messages: int) -> dict:
         if kind == "verification":
             verif[app["job_id"]] = app
     res["need_code"] = notify_need_code(verif)
+    try:
+        res["rechecked"] = _recheck()
+    except Exception as e:
+        log.warning("gmail recheck: %s", e)
     return res
+
+
+RULES_VERSION = 2  # 2026-12-24: «first task», «decided to not move forward» и другие решения раньше считались подтверждением
+
+
+def _recheck(limit: int = 150) -> int:
+    """Один раз после смены правил: перечитать сохранённые «подтверждения» и «прочее». Нашёлся отказ, тест или приглашение: исправить итог."""
+    if db.kv_get("mail_rules", 1) == RULES_VERSION:
+        return 0
+    with db.db() as con:
+        old = [dict(r) for r in con.execute("SELECT e.message_id, e.job_id, e.app_id, e.kind, e.received_at, a.outcome, j.status, j.company, j.title FROM mail_events e "
+                                            "JOIN jobs j ON j.id=e.job_id LEFT JOIN applications a ON a.id=e.app_id "
+                                            "WHERE e.kind IN ('confirmation','other') ORDER BY e.received_at DESC LIMIT ?", (limit,))]
+    changed = failed = 0
+    for e in old:
+        try:
+            m = _api(f"messages/{e['message_id']}", {"format": "full"})
+        except Exception as x:
+            log.warning("gmail recheck %s: %s", e["message_id"], x)
+            failed += 1
+            continue
+        h = {x["name"].lower(): x["value"] for x in m.get("payload", {}).get("headers", [])}
+        text = body_text(m.get("payload", {})) or m.get("snippet", "")
+        kind = classify(h.get("subject", ""), text)
+        deadline = find_deadline(text) if kind in ("test", "interview") else None
+        with db.db() as con:
+            con.execute("UPDATE mail_events SET reply_to=? WHERE message_id=?", (reply_address(h), e["message_id"]))
+            if kind not in OUTCOME:
+                continue
+            con.execute("UPDATE mail_events SET kind=?, deadline=? WHERE message_id=?", (kind, deadline, e["message_id"]))
+            if e["outcome"] == "sent":  # итог, который человек поставил сам, не трогаем
+                apply_event(con, e, kind, e["received_at"])
+        changed += 1
+    if not old or failed < len(old):  # почта не отвечала совсем: повторим в следующую сверку
+        db.kv_set("mail_rules", RULES_VERSION)
+    return changed
 
 
 def notify_need_code(verif: dict[int, dict]) -> int:

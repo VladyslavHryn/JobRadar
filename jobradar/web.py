@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from jobradar.profile import answers_bank
 from jobradar import db
+from jobradar import letters
 from jobradar import pipeline
 from jobradar import views
 from jobradar.config import CV_DIR, DATA, ROOT, SHOTS, import_files, load_profile, load_settings, save_profile, save_settings
@@ -169,6 +170,24 @@ def approve(con, jid: int) -> None:
 
 BY_HAND = "добавил ты: подай на сайте"
 SKIPPED: dict[int, tuple[str, str]] = {}  # что было до «Убрать», для кнопки «Отменить»
+MARKED: dict[int, tuple[str, str, int, int]] = {}  # то же до «Подано»: статус, причина, последние id отклика и события
+
+
+def mark_sent(jid: int, job: dict) -> None:
+    """Человек сказал «подано». Запоминаем, что было, чтобы промах можно было отменить."""
+    with db.db() as con:
+        last = [con.execute(f"SELECT COALESCE(MAX(id),0) FROM {t}").fetchone()[0] for t in ("applications", "job_event")]
+        db.mark_sent_manually(con, jid)
+    MARKED[jid] = (job["status"], job.get("status_reason") or "", *last)
+
+
+def unmark_sent(jid: int) -> None:
+    """Отменить «Подано»: убрать только ту запись, которую создало это нажатие. Настоящий отклик не трогаем."""
+    status, why, app, event = MARKED.pop(jid)
+    with db.db() as con:
+        con.execute("DELETE FROM applications WHERE job_id=? AND id>? AND mode='manual' AND outcome='sent'", (jid, app))
+        con.execute("DELETE FROM job_event WHERE job_id=? AND id>? AND stage='submit' AND outcome='pass'", (jid, event))
+        con.execute("UPDATE jobs SET status=?, status_reason=?, updated_at=? WHERE id=?", (status, why, now_iso(), jid))
 
 
 def revive(url: str) -> dict | None:
@@ -218,7 +237,7 @@ def djinni_letter(jid: int) -> dict:
         with db.db() as con:
             db.mark_sent_manually(con, jid)
         raise ValueError("на эту вакансию ты уже откликался на Djinni")
-    letter = outbox._write("apply", job)
+    letter = letters.ready().get(jid) or outbox._write("site", job)
     for q in form["questions"]:
         q["value"] = djinni_answer(q, job)
     note = "; ".join(form["blockers"]) or letter.get("note") or "Прочитай перед отправкой: отклик уйдёт рекрутеру от твоего имени."
@@ -439,11 +458,29 @@ class H(BaseHTTPRequestHandler):
             from jobradar import outbox
             try:
                 if p.endswith("draft"):
+                    if b.get("kind") == "apply":
+                        return self._json(letters.draft(int(b.get("ref"))))  # готовое или одно на все кнопки
                     return self._json(outbox.draft(str(b.get("kind")), str(b.get("ref"))))
                 return self._json(outbox.send(str(b.get("to") or ""), str(b.get("subject") or ""), str(b.get("body") or ""), b.get("job_id"),
                                               str(b.get("thread_id") or ""), str(b.get("in_reply_to") or ""), bool(b.get("attach_cv")), str(b.get("kind") or "")))
             except (ValueError, RuntimeError, OSError) as e:
                 raise Reject(400, str(e)[:200])
+        elif p == "/api/letters":  # панель открыта и видна: дописать письма для верха очереди
+            q = views.my_queue()
+            return self._json({"started": letters.prepare(q["by_hand"]) if q["ai"] else 0})
+        elif p == "/api/letter":  # «Написать письмо» на карточке или правка готового
+            jid = int(b["job_id"])
+            if "body" in b:
+                letters.edit(jid, str(b["body"])[:8000])
+            else:
+                d = letters.draft(jid)
+                if not d.get("body"):
+                    raise Reject(400, str(d.get("note") or "ИИ не написал письмо")[:200])
+        elif p == "/api/followup":
+            if b.get("state") not in ("sent", "no"):
+                raise Reject(400, "неизвестное действие")
+            done = db.kv_get("followups_done", {})
+            db.kv_set("followups_done", {**done, str(int(b["job_id"])): {"at": now_iso(), "state": b["state"]}})
         elif p == "/api/filters/preview":
             return self._json(pipeline.preview_filters(b.get("filters") or {}))
         elif p == "/api/mcp":
@@ -477,6 +514,7 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": True, "requeued": pipeline.requeue_answered()})
         elif p == "/api/profile":
             save_profile_form(b.get("fields") or {})
+            letters.forget()
             if "facts" in b:
                 db.kv_set("facts", str(b["facts"]))
         elif p == "/api/settings":
@@ -595,11 +633,16 @@ class H(BaseHTTPRequestHandler):
             from jobradar.apply import live
             if not live.request(jid, action):
                 raise Reject(400, "это окно уже закрыто")
-        elif action in ("mark_sent", "skip"):
-            if action == "skip":
-                SKIPPED[jid] = (job["status"], job.get("status_reason") or "")
+        elif action == "mark_sent":
+            mark_sent(jid, job)
+        elif action == "skip":
+            SKIPPED[jid] = (job["status"], job.get("status_reason") or "")
             with db.db() as con:
-                (db.mark_sent_manually if action == "mark_sent" else db.skip_job)(con, jid)
+                db.skip_job(con, jid)
+        elif action == "unsend":
+            if jid not in MARKED:
+                raise Reject(400, "отменить уже нельзя: вставь ссылку в «Нашёл вакансию сам»")
+            unmark_sent(jid)
         elif action == "unskip":
             if jid not in SKIPPED:
                 raise Reject(400, "отменить уже нельзя: вставь ссылку в «Нашёл вакансию сам»")

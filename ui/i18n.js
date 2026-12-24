@@ -39,7 +39,6 @@ const DICT = `
 ждёт тебя|чекає на тебе|needs you
 не вышло|не вийшло|failed
 ответ в почте|відповідь у пошті|reply received
-Идёт {}. Новых вакансий: {}, подходит: {}, не подходит: {}, отправлено: {}|Триває {}. Нових вакансій: {}, підходить: {}, не підходить: {}, відправлено: {}|Running {}. New jobs: {}, matches: {}, rejected: {}, sent: {}
 Идёт {}|Триває {}|Running {}
 Пока нечего показывать: откликов нет.|Поки нема що показувати: відгуків немає.|Nothing to show yet: no applications.
 Начинаю…|Починаю…|Starting…
@@ -77,7 +76,6 @@ const DICT = `
 Сделано|Зроблено|Done
 Отклики за две недели|Відгуки за два тижні|Applications, two weeks
 Отклики по дням|Відгуки по днях|Applications by day
-Что с ними|Що з ними|Where they stand
 Нашёл вакансию сам|Знайшов вакансію сам|Found a job yourself?
 Ссылка на вакансию|Посилання на вакансію|Job link
 Добавить|Додати|Add
@@ -467,6 +465,19 @@ JobRadar: нужен код из письма|JobRadar: потрібен код 
 Экономика|Економіка|Economics
 Маркетинг|Маркетинг|Marketing
 Операции|Операції|Operations
+Всё IT (все пять ролей сразу)|Усе IT (усі п'ять ролей одразу)|All IT (all five roles at once)
+ИИ-автоматизация (n8n, агенты)|ШІ-автоматизація (n8n, агенти)|AI automation (n8n, agents)
+WordPress и сайты|WordPress і сайти|WordPress and websites
+No-code и CRM|No-code і CRM|No-code and CRM
+Unity и геймдев|Unity і геймдев|Unity and game development
+Техподдержка SaaS|Техпідтримка SaaS|SaaS technical support
+Контент и SEO-контент|Контент і SEO-контент|Content and SEO content
+Линкбилдинг и аутрич|Лінкбілдинг і аутрич|Link building and outreach
+PPC и маркетинг-ассистент|PPC і маркетинг-асистент|PPC and marketing assistant
+Виртуальный ассистент|Віртуальний асистент|Virtual assistant
+Контроль качества ИИ и данных (постоянная работа)|Контроль якості ШІ та даних (постійна робота)|AI and data quality (permanent work)
+Маркетинг и контент (широко)|Маркетинг і контент (широко)|Marketing and content (broad)
+ИИ не справился, это общий шаблон: допиши пару слов об этой вакансии.|ШІ не впорався, це загальний шаблон: допиши кілька слів про цю вакансію.|The AI failed, this is a generic template: add a few words about this job.
 Свои должности|Свої посади|Custom titles
 Свои названия должностей, через запятую (на английском и украинском)|Свої назви посад, через кому (англійською та українською)|Your own job titles, comma separated (English and Ukrainian)
 Ничего не отмечено и поле пустое: все IT-роли.|Нічого не позначено і поле порожнє: усі IT-ролі.|Nothing ticked and the field empty: all IT roles.
@@ -514,7 +525,6 @@ JobRadar: нужен код из письма|JobRadar: потрібен код 
 Войти|Увійти|Sign in
 Войти заново|Увійти заново|Sign in again
 Выйти|Вийти|Sign out
-Открыть на {}|Відкрити на {}|Open on {}
 Заполнить анкету|Заповнити анкету|Fill in the form
 Открываю окно. Войди сам и закрой его.|Відкриваю вікно. Увійди сам і закрий його.|Opening a window. Sign in and close it.
 Выхожу.|Виходжу.|Signing out.
@@ -564,6 +574,60 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 Письмо скопировано.|Лист скопійовано.|Letter copied.
 Не получилось скопировать: нажми Ctrl+C.|Не вдалося скопіювати: натисни Ctrl+C.|Could not copy: press Ctrl+C.
 Прочитай, скопируй и вставь в форму отклика сам.|Прочитай, скопіюй і встав у форму відгуку сам.|Read it, copy it and paste it into the application form yourself.
+Найдено|Знайдено|Found
+Прошли правила|Пройшли правила|Passed the rules
+Подходят по ИИ|Підходять за ШІ|Approved by AI
+Подходят, только что найдены|Підходять, щойно знайдені|Good matches just found
+Подходящие вакансии появятся здесь сразу, как их одобрит ИИ.|Відповідні вакансії з’являться тут одразу, щойно їх схвалить ШІ.|Good matches appear here as soon as the AI approves them.
+И ещё: {}|І ще: {}|And more: {}
+Последние решения|Останні рішення|Latest decisions
+только что|щойно|just now
+{} мин назад|{} хв тому|{} min ago
+{} ч назад|{} год тому|{} h ago
+Подходящие вакансии по дням|Відповідні вакансії за днями|Good matches per day
+Подходящие вакансии за две недели|Відповідні вакансії за два тижні|Good matches in two weeks
+Прошли и правила, и ИИ. Каждая посчитана один раз, в день первого одобрения.|Пройшли і правила, і ШІ. Кожну пораховано один раз, у день першого схвалення.|Passed both the rules and the AI. Each one is counted once, on the day it was first approved.
+Пока нечего показывать: подходящих ещё не было.|Поки нічого показувати: відповідних ще не було.|Nothing to show yet: no good matches so far.
+По дням|За днями|By day
+Подошло|Підійшло|Approved
+Убрал ты|Прибрав ти|Removed by you
+свежая, {}|свіжа, {}|fresh, {}
+нашлась недавно, {}|знайшлася нещодавно, {}|found recently, {}
+меньше часа|менше години|under an hour
+{} ч|{} год|{} h
+{} дн.|{} дн.|{} days
+сегодня|сьогодні|today
+вчера|вчора|yesterday
+подходит по стеку: {}|підходить за стеком: {}|matches your stack: {}
+Открыть и скопировать письмо|Відкрити й скопіювати лист|Open and copy the letter
+Скопировать письмо|Скопіювати лист|Copy the letter
+Прочитать письмо|Прочитати лист|Read the letter
+Письмо пишется…|Лист пишеться…|Writing the letter…
+Письмо готово.|Лист готовий.|The letter is ready.
+Подано|Подано|Submitted
+В окне {}|У вікні {}|In the {} window
+Открыть под твоим аккаунтом в окне JobRadar|Відкрити під твоїм акаунтом у вікні JobRadar|Open with your account in the JobRadar window
+Отметил поданным.|Позначив поданим.|Marked as submitted.
+Отменил, вакансия снова в очереди.|Скасував, вакансія знову в черзі.|Undone, the job is back in the queue.
+Письмо скопировано. Подашь, вернись и нажми «Подано».|Лист скопійовано. Подаси, повернися й натисни «Подано».|Letter copied. Once you apply, come back and press “Submitted”.
+Открыл сайт. Подашь, вернись и нажми «Подано».|Відкрив сайт. Подаси, повернися й натисни «Подано».|Site opened. Once you apply, come back and press “Submitted”.
+Сайт открыл, а скопировать не вышло: нажми «Скопировать письмо».|Сайт відкрив, а скопіювати не вийшло: натисни «Скопіювати лист».|The site is open but copying failed: press “Copy the letter”.
+Письмо скопировано, но в нём остались [скобки]: впиши туда своё.|Лист скопійовано, але в ньому лишилися [дужки]: впиши туди своє.|Letter copied, but it still has [brackets]: fill them in yourself.
+Не получилось скопировать: открой «Прочитать письмо».|Не вдалося скопіювати: відкрий «Прочитати лист».|Could not copy: open “Read the letter”.
+выбрать вакансию|вибрати вакансію|pick a job
+открыть|відкрити|open
+подано|подано|submitted
+убрать|прибрати|remove
+Сначала открой вакансию: O.|Спочатку відкрий вакансію: O.|Open the job first: O.
+Пора напомнить о себе: {}|Час нагадати про себе: {}|Time to follow up: {}
+Ответа пока нет. Программа пишет только текст, отправляешь ты.|Відповіді поки немає. Програма пише лише текст, надсилаєш ти.|No reply yet. The app only writes the text, you send it.
+Отклик ушёл {} дн. назад|Відгук пішов {} дн. тому|Applied {} days ago
+Отправил|Надіслав|I sent it
+Не нужно|Не потрібно|Not needed
+Текст скопирован. Отправишь, нажми «Отправил».|Текст скопійовано. Надішлеш, натисни «Надіслав».|Text copied. Once you send it, press “I sent it”.
+Не получилось скопировать: открой «Текст» и скопируй сам.|Не вдалося скопіювати: відкрий «Текст» і скопіюй сам.|Could not copy: open “Message” and copy it yourself.
+Отметил, больше не напоминаю.|Позначив, більше не нагадую.|Noted, no more reminders.
+ИИ не написал письмо|ШІ не написав лист|The AI did not write the letter
 `;
 
 const EXACT = new Map(), PATTERNS = [];

@@ -6,7 +6,9 @@ import re
 from jobradar.filter import ALLOW_LOC, JUNIOR, role_type
 from jobradar.util import age_days
 
-ROLE_POINTS = {"dev": 30, "data": 22, "qa": 22, "support": 18, "seo": 18, "ops": 12}
+ROLE_POINTS = {"dev": 30, "data": 22, "qa": 22, "support": 18, "seo": 18, "ops": 12,
+               # выбранные направления: выше там, где у джуна с опытом сайтов и скриптов шансы лучше
+               "web": 26, "ai_auto": 26, "nocode": 20, "gamedev": 20, "saas_support": 20, "linkbuilding": 18, "content": 16, "ppc": 14, "va": 12, "ai_qa": 12}
 SUPPORTED_ATS = {"greenhouse", "lever", "ashby", "workable", "breezy", "bamboohr", "smartrecruiters",
                  "personio", "recruitee", "teamtailor"}
 
