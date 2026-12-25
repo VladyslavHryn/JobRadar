@@ -228,6 +228,8 @@ def form_url(job: dict) -> str:
         return job.get("apply_url") or url.rstrip("/") + "/apply"
     if ats == "ashby" and slug and jid:
         return f"https://jobs.ashbyhq.com/{slug}/{jid}/application"
+    if ats == "workable" and "//jobs.workable.com/view/" in url:
+        return url  # общая доска Workable: анкета открывается на этой же странице кнопкой Apply now
     if ats == "workable":
         return re.sub(r"(?:/apply)+/?$", "", url.rstrip("/")) + "/apply/"  # apply_url уже может оканчиваться на /apply/: не удваиваем
     if ats == "breezy":

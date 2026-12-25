@@ -254,13 +254,12 @@ def settle_forms() -> int:
             elif r["ats"] in MANUAL_ATS:
                 if r["status"] == "queued":
                     db.set_job_status(con, r["id"], "link_only", "сайт не пускает программу: подай сам, это 2 минуты")
-            elif "//jobs.workable.com/view/" in (r["apply_url"] or r["url"] or ""):  # анкета работодателя прямо на странице, кнопка Apply now
-                waiting = con.execute("SELECT COUNT(*) FROM jobs WHERE company=? AND id<>? AND status='link_only'", (r["company"], r["id"])).fetchone()[0]
+            elif "//jobs.workable.com/view/" in (r["apply_url"] or r["url"] or ""):  # анкета прямо на странице: программа заполняет её сама
+                waiting = con.execute("SELECT COUNT(*) FROM jobs WHERE company=? AND id<>? AND status IN ('queued','review','link_only')",
+                                      (r["company"], r["id"])).fetchone()[0]
                 if waiting >= SAME_COMPANY_WAITING:
                     db.set_job_status(con, r["id"], "no_form", "в очереди уже есть роли этой компании, начни с них")
                     n += 1
-                elif r["status"] == "queued":
-                    db.set_job_status(con, r["id"], "link_only", "анкета на странице Workable, кнопка Apply now")
             elif db.is_aggregator(r["apply_url"] or r["url"]) and not (r["status_reason"] or "").startswith("добавил ты"):
                 db.set_job_status(con, r["id"], "no_form", "форма работодателя не найдена, есть только объявление на агрегаторе")
                 n += 1

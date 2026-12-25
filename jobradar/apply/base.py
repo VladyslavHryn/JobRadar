@@ -382,7 +382,7 @@ def answer_for(f: dict, job: dict, profile: dict, overrides: dict, ai_banned: bo
     if f["type"] == "file":
         if not f.get("required") and re.search(r"additional|other (?:files?|documents?)|attachments?", label, re.I):
             return answerer.ans(None, "skip", key="extra_file")  # второе такое же резюме не нужно
-        if re.search(r"resume|cv\b|curriculum", label, re.I) or not re.search(r"cover|letter|photo|portfolio|transcript", label, re.I):
+        if re.search(r"resume|cv\b|curriculum", label, re.I) or not re.search(r"cover|letter|photo|portfolio|transcript|\breferences?\b|recommendation|certificat|diploma", label, re.I):
             return answerer.ans("__cv__", "cv", key="resume")
         if re.search(r"cover|letter|motivation", label, re.I):  # и необязательное: письмо под вакансию лучше пустого поля
             if ai_banned:

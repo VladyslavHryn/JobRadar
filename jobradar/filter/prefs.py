@@ -142,11 +142,12 @@ def get() -> tuple[dict, str]:
 @contextmanager
 def trial(chosen: dict):
     """Временно считать по другим настройкам (только в этом потоке): предпросмотр «что изменится»."""
+    before = getattr(_LOCAL, "trial", None)
     _LOCAL.trial = _build(chosen)
     try:
         yield
     finally:
-        _LOCAL.trial = None
+        _LOCAL.trial = before  # вложенная проба возвращает внешнюю, а не живые настройки
 
 
 def on(rule: str) -> bool:
