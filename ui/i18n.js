@@ -631,6 +631,9 @@ Djinni: проверь письмо и отправь|Djinni: перевір л�
 Не получилось скопировать: открой «Текст» и скопируй сам.|Не вдалося скопіювати: відкрий «Текст» і скопіюй сам.|Could not copy: open “Message” and copy it yourself.
 Отметил, больше не напоминаю.|Позначив, більше не нагадую.|Noted, no more reminders.
 ИИ не написал письмо|ШІ не написав лист|The AI did not write the letter
+Поиск сорвался: похоже, пропадал интернет. Ответило: {}. Когда связь появится, запусти поиск ещё раз.|Пошук зірвався: схоже, зникав інтернет. Відповіло: {}. Коли зв’язок з’явиться, запусти пошук ще раз.|The search failed: the internet connection seems to have dropped. Responded: {}. Run the search again once you are back online.
+компаний {} из {}|компаній {} з {}|companies {} of {}
+сайтов вакансий {} из {}|сайтів вакансій {} з {}|job sites {} of {}
 `;
 
 const EXACT = new Map(), PATTERNS = [];

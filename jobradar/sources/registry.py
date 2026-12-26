@@ -20,7 +20,7 @@ from pathlib import Path
 from jobradar import db
 from jobradar.config import load_settings
 from jobradar.config import DATA
-from jobradar.util import STOP, atomic_write_text, bind_cancel
+from jobradar.util import NO_NETWORK, STOP, atomic_write_text, bind_cancel
 
 log = logging.getLogger(__name__)
 BOARDS_FILE = DATA / "registry_boards.tsv"   # ats<TAB>slug
@@ -157,7 +157,7 @@ def crawl(want, on_batch=None, progress=None, deadline_s: float = 240, workers: 
     """Проверить просроченные доски, сколько успеем за deadline_s."""
     from jobradar.sources import FETCHERS, throttle
     batch = _interleave([r for r in due(limit, kinds=kinds, stale=stale) if r["ats"] in FETCHERS])
-    st = {"asked": len(batch), "answered": 0, "unchanged": 0, "with_jobs": 0, "jobs": 0, "failed": 0, "dead": 0, "per_ats": {}, "links": []}
+    st = {"asked": len(batch), "answered": 0, "unchanged": 0, "with_jobs": 0, "jobs": 0, "failed": 0, "offline": 0, "dead": 0, "per_ats": {}, "links": []}
     if not batch:
         return st
     cancel, t0 = threading.Event(), time.time()
@@ -189,6 +189,7 @@ def crawl(want, on_batch=None, progress=None, deadline_s: float = 240, workers: 
                 except Exception as e:
                     code = getattr(e, "status", None)
                     st["dead" if code in (404, 410) else "failed"] += 1
+                    st["offline"] += bool(NO_NETWORK.search(str(e)))
                     updates.append((row, next_state(row, status=code, error=str(e)[:160])))
                     continue
                 if res is None:

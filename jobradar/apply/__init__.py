@@ -243,6 +243,26 @@ def form_url(job: dict) -> str:
     return job.get("apply_url") or url
 
 
+def with_salary(job: dict) -> dict:
+    """Workable отдаёт вилку только на странице самой вакансии, в общем списке её нет: без неё просили бы свой минимум."""
+    m = re.search(r"//jobs\.workable\.com/view/([\w-]+)", job.get("apply_url") or job.get("url") or "")
+    if not m or job.get("salary"):
+        return job
+    from jobradar.sources.common import salary_str
+    from jobradar.util import get_json
+    try:
+        d = get_json(f"https://jobs.workable.com/api/v1/jobs/{m[1]}", retries=0, timeout=10)
+        money = salary_str(d.get("salaryFrom"), d.get("salaryTo"), d.get("salaryCurrencyIsoCode"), d.get("salaryFrequency"))
+    except Exception as e:
+        log.info("вилка Workable: %s", e)
+        return job
+    if not money:
+        return job
+    with db.db() as con:
+        con.execute("UPDATE jobs SET salary=? WHERE id=?", (money, job["id"]))
+    return {**job, "salary": money}
+
+
 def with_description(page, ctx, job: dict, tr) -> dict:
     """Без описания резюме и письмо под вакансию не написать: берём текст с открытой страницы или со страницы вакансии."""
     from jobradar.filter.agent import clean
@@ -370,7 +390,12 @@ def hard_reject(job: dict, s: dict) -> str | None:
     """Описание часто подтягивается только при открытии формы: перепроверяем место и опыт (Newsela «Remote - US», 4+ лет)."""
     if job.get("source") in ("manual", "tracker"):
         return None
-    ok, why = filters.check(dict(job), s.get("max_age_days", 30), s.get("relaxed_location", True))
+    from jobradar.sources import uafriendly
+    d = dict(job)
+    with db.db() as con:  # те же сведения, что при сборе: без них роль, открытая в разных частях света, выглядит как «только Испания»
+        d["_places"] = db.role_places(con, d.get("company") or "", d.get("title") or "", d.get("url") or "")
+    d["_ua_friendly"] = uafriendly.is_friendly(d.get("company") or "")
+    ok, why = filters.check(d, s.get("max_age_days", 30), s.get("relaxed_location", True))
     return why if not ok and why.startswith(_HARD) else None
 
 
@@ -382,7 +407,9 @@ def preflight(fields: list[dict], job: dict, s: dict, ai_banned: bool, force: bo
         a = f.get("answer") or {}
         if a.get("needs_human") and not f.get("required") and marked:
             continue  # форма помечает обязательные поля, а это не из них: оставляем пустым
-        if a.get("needs_human"):
+        if a.get("needs_human") and f.get("type") == "file":  # словами на это не ответить: файл прикладывает человек в открытой анкете
+            b.append(f"приложи файл: «{f['label'][:90]}»")
+        elif a.get("needs_human"):
             b.append(f"нужен ответ: «{f['label'][:90]}» ({a.get('reason', '')})")
         elif f.get("required") and not f.get("filled"):
             b.append(f"не заполнено обязательное: «{f['label'][:90]}» {f.get('error', '')}")
@@ -657,7 +684,7 @@ def _apply_job(job: dict, mode: str = "fill", headed: bool | None = None, force:
                 tailor = (mode == "auto" or keep_open) and s.get("tailor_cv", True) and not test_profile
                 labels = [f.get("label") or "" for f in base.collect_fields(page)]
                 if tailor and len(labels) >= 3:
-                    job = with_description(page, ctx, job, tr)
+                    job = with_salary(with_description(page, ctx, job, tr))
                 if len(labels) >= 3 or not tailor:
                     import concurrent.futures as cf
                     from jobradar.profile import pay

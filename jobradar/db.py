@@ -221,9 +221,9 @@ BY_CONTACT = ("hn", "forum")  # объявление на форуме: форм
 
 
 def is_aggregator(url: str | None) -> bool:
-    """Ссылка ведёт на агрегатор, а не на форму работодателя (доски apply.workable.com не агрегатор)."""
+    """Ссылка ведёт на агрегатор, а не на форму работодателя. У Workable анкета работодателя есть на обеих досках: apply и jobs."""
     h = _host(url)
-    if not h or h.startswith(("apply.workable.", "news.")):
+    if not h or h.startswith(("apply.workable.", "jobs.workable.", "news.")):
         return not h
     return any(a in h for a in _AGGREGATORS + _AGG_EXTRA)
 

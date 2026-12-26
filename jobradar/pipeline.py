@@ -12,7 +12,7 @@ from jobradar import db, filter as filters, telegram as notify
 from jobradar.config import load_env, load_profile, load_settings
 from jobradar.filter import scoring
 from jobradar.sources import BOARDS, fetch_all, registry, uafriendly
-from jobradar.util import check_public_url, STOP, norm_company, now_iso
+from jobradar.util import check_public_url, NO_NETWORK, STOP, norm_company, now_iso
 
 log = logging.getLogger("jobradar")
 
@@ -377,6 +377,7 @@ def select_ready(con, threshold: int, limit: int = 500) -> list[dict]:
     rows = con.execute(
         "SELECT j.* FROM jobs j WHERE j.status='review' AND COALESCE(j.score,0) >= ? "
         "AND COALESCE(j.status_reason,'') NOT LIKE '%нужен ответ%' "
+        "AND COALESCE(j.status_reason,'') NOT LIKE '%приложи файл%' "
         "AND COALESCE(j.status_reason,'') NOT LIKE '%отправку я не увидел%' "
         "AND COALESCE(j.status_reason,'') NOT LIKE '%кнопка отправки не найдена%' "
         "AND COALESCE(j.status_reason,'') NOT LIKE '%после отправки нет подтверждения%' "
@@ -442,6 +443,7 @@ def requeue_filtered(days: int = 14) -> dict:
             res["scanned"] += 1
             try:
                 d["_ua_friendly"] = uafriendly.is_friendly(d["company"])
+                d["_places"] = db.role_places(con, d["company"], d["title"], d["url"])
                 ok, _ = filters.check(d, s.get("max_age_days", 30), s.get("relaxed_location", True))
                 if not ok or db.is_blocked(d) or db.already_applied(con, d["company"], d["title"], d["url"]):
                     continue
@@ -580,6 +582,25 @@ def has_news(res: dict, prev: dict) -> bool:
                 or (res.get("ai_down") and not prev.get("ai_down")) or any(p.split(":")[0] not in old for p in res["problems"]))
 
 
+def network_problem(g: dict) -> str | None:
+    """Поиск сорвался из-за связи: без этой строки «новых вакансий 0» читается как «вакансий нет»."""
+    b, f = g.get("boards") or {}, g.get("fstats") or {}
+    asked, alive = b.get("asked", 0), b.get("answered", 0) + b.get("dead", 0)
+    tried = alive + b.get("failed", 0)
+    ok, errors = f.get("ok", 0), f.get("errors") or {}
+    silent = sum(bool(NO_NETWORK.search(str(e))) for e in errors.values())
+    if asked >= 10:  # досок много, по ним видно точнее; обычно не отвечает меньше трёх из ста
+        bad = not alive or b.get("offline", 0) * 5 >= tried
+    else:
+        bad = silent >= 3 and silent > ok
+    if not bad:
+        return None
+    parts = [f"компаний {alive} из {tried if alive else asked}"] if asked else []
+    if ok or errors:
+        parts.append(f"сайтов вакансий {ok} из {ok + len(errors)}")
+    return f"Поиск сорвался: похоже, пропадал интернет. Ответило: {', '.join(parts)}. Когда связь появится, запусти поиск ещё раз."
+
+
 def summary(res: dict) -> str:
     """Итог прогона одной строкой: для панели и Telegram."""
     parts = [f"Отправлено {res['sent']}", f"подходящих найдено {res['found']}", f"новых вакансий {res['new']}"]
@@ -702,6 +723,9 @@ def run(progress=lambda m: None, *, apply: bool = True, boards_s: float = 90, de
     yes = sum((x.get("fit") or {}).get("yes", 0) for x in checks)
     st = {"new": g["ingest"].new if g else 0, "fit": {"yes": yes}}
     if g:
+        offline = None if STOP.is_set() else network_problem(g)
+        if offline:
+            problems.append(offline)
         step("Журнал поиска", lambda: _record_search(g, {"fit": second.get("fit"), "forms": second.get("forms")}))
 
     def mail():
@@ -749,7 +773,7 @@ def requeue_answered() -> int:
     with db.db() as con:
         blocked = {jid for q in question_queue(con) if not q["done"] for jid in q["job_ids"]}
         n = 0
-        for r in con.execute("SELECT id FROM jobs WHERE status='review' AND status_reason LIKE '%нужен ответ%' AND status_reason NOT LIKE '%отправку я не увидел%'").fetchall():
+        for r in con.execute("SELECT id FROM jobs WHERE status='review' AND status_reason LIKE '%нужен ответ%' AND status_reason NOT LIKE '%отправку я не увидел%' AND status_reason NOT LIKE '%приложи файл%'").fetchall():
             if r["id"] not in blocked and not _going_in_circles(con, r["id"]):
                 db.set_job_status(con, r["id"], "queued", "ответ получен, отправлю сам")
                 n += 1
